@@ -1,11 +1,12 @@
 import argparse
+import json
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from signal import SIGTERM, signal
 from struct import Struct
 from urllib.parse import parse_qs, urlsplit
 
-from camera import STREAMS, Kinect
+from camera import VIEWS, Kinect
 
 DIST = Path(__file__).resolve().parent / "dist"
 HEADER = Struct("<B3xIQ")
@@ -25,11 +26,24 @@ class ViewerHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DIST, **kwargs)
 
+    def send_json(self, status, data):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.headers.get("Host") != self.server.authority:
             self.send_error(403)
             return
         url = urlsplit(self.path)
+        if url.path == "/api/views":
+            self.send_json(200, VIEWS)
+            return
         if url.path != "/api/stream-v2":
             super().do_GET()
             return
@@ -52,8 +66,11 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     def send_stream(self, url, select):
         view = parse_qs(url.query).get("view", [None])[0]
-        if view not in STREAMS:
+        if view not in VIEWS:
             self.send_error(400)
+            return
+        if VIEWS[view]["reason"]:
+            self.send_json(422, VIEWS[view])
             return
         if select:
             self.server.camera.select(view)

@@ -1,0 +1,15 @@
+interface=0 alternate=0 ep=81 type=1 interval=1 max=1920 ep=82 type=1 interval=1 max=1920
+version=5.1.0004 chip=00202020 fpga=010b system=0007
+resolution readback color=0 infrared=0 depth=0
+select 5=1 then 6=3
+rejected 05=1 status=5 error=LIBUSB_ERROR_IO
+resolution readback color=0 infrared=0 depth=0
+select 6=3 then 5=1
+rejected 06=3 status=5 error=LIBUSB_ERROR_IO
+resolution readback color=0 infrared=0 depth=0
+select 5=3 then 6=1
+rejected 05=3 status=5 error=LIBUSB_ERROR_IO
+resolution readback color=0 infrared=0 depth=0
+select 6=1 then 5=3
+rejected 06=1 status=5 error=LIBUSB_ERROR_IO
+restored resolution color=1 infrared=1 depth=1

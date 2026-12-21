@@ -59,6 +59,7 @@ struct KinectUsb {
     int error;
     int mode;
     uint16_t tag;
+    int last_status;
     uint16_t disparity[DEPTH_PIXELS];
 };
 
@@ -71,17 +72,23 @@ static uint16_t get_u16(const uint8_t *buffer) {
     return (uint16_t)(buffer[0] | (buffer[1] << 8));
 }
 
-static int write_register(KinectUsb *camera, uint16_t address, uint16_t value) {
-    uint8_t command[12] = {'G', 'M'};
+static int write_parameters(KinectUsb *camera, const uint16_t settings[][2], int count) {
+    camera->last_status = -1;
+    if (count < 1 || count > 2)
+        return LIBUSB_ERROR_INVALID_PARAM;
+    uint8_t command[16] = {'G', 'M'};
+    const int size = 8 + count * 4;
     uint16_t tag = ++camera->tag;
-    put_u16(command + 2, 2);
+    put_u16(command + 2, count * 2);
     put_u16(command + 4, WRITE_REGISTER);
     put_u16(command + 6, tag);
-    put_u16(command + 8, address);
-    put_u16(command + 10, value);
+    for (int i = 0; i < count; ++i) {
+        put_u16(command + 8 + i * 4, settings[i][0]);
+        put_u16(command + 10 + i * 4, settings[i][1]);
+    }
     int length = libusb_control_transfer(camera->device, 0x40, 0, 0, 0,
-                                         command, sizeof(command), 200);
-    if (length != sizeof(command)) {
+                                         command, size, 200);
+    if (length != size) {
         return length < 0 ? length : LIBUSB_ERROR_IO;
     }
 
@@ -96,11 +103,17 @@ static int write_register(KinectUsb *camera, uint16_t address, uint16_t value) {
         }
         if (length >= 10 && reply[0] == 'R' && reply[1] == 'B' &&
             get_u16(reply + 4) == WRITE_REGISTER && get_u16(reply + 6) == tag) {
-            return length == 10 && get_u16(reply + 2) == 1 && get_u16(reply + 8) == 0
+            camera->last_status = get_u16(reply + 8);
+            return length == 10 && get_u16(reply + 2) == 1 && camera->last_status == 0
                        ? LIBUSB_SUCCESS : LIBUSB_ERROR_IO;
         }
     }
     return LIBUSB_ERROR_TIMEOUT;
+}
+
+static int write_register(KinectUsb *camera, uint16_t address, uint16_t value) {
+    const uint16_t setting[][2] = {{address, value}};
+    return write_parameters(camera, setting, 1);
 }
 
 static void collect_packet(CameraStream *stream, const uint8_t *packet, size_t length) {
@@ -216,7 +229,7 @@ static int configure_stream(KinectUsb *camera, const uint16_t registers[][2], si
     return LIBUSB_SUCCESS;
 }
 
-int kinect_open(KinectUsb **result) {
+static int claim_camera(KinectUsb **result) {
     if (!result) {
         return LIBUSB_ERROR_INVALID_PARAM;
     }
@@ -244,6 +257,14 @@ int kinect_open(KinectUsb **result) {
         return status;
     }
     camera->claimed = true;
+    return LIBUSB_SUCCESS;
+}
+
+int kinect_open(KinectUsb **result) {
+    int status = claim_camera(result);
+    if (status < 0)
+        return status;
+    KinectUsb *camera = *result;
     const uint16_t reset[][2] = {{VIDEO_ENABLE, 0}, {DEPTH_ENABLE, 0}};
     status = configure_stream(camera, reset, sizeof(reset) / sizeof(*reset));
     if (status < 0) {

@@ -1,0 +1,53 @@
+interface=0 alternate=0 ep=81 type=1 interval=1 max=1920 ep=82 type=1 interval=1 max=1920
+version=5.1.0004 chip=00202020 fpga=010b system=0007
+request depth_format=3
+depth resolution=1 decimation=1
+select 5=1 with 6=2
+readback 05=1 06=2
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=4719 slots_used=7313 failed_slots=0 bytes=13955640 invalid=0 81:45 82:7223 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=1715458575..1801470938]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=1717242669..1803335334]
+request depth_format=3
+depth resolution=1 decimation=1
+select 5=3 with 6=2
+readback 05=3 06=2
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=2791 slots_used=9241 failed_slots=0 bytes=17709420 invalid=0 81:45 82:9151 85:45 [type=8 frames=44 length=390400 size_changes=0 ticks=1901440929..1987533594]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=1903443084..1989535749]
+request depth_format=3
+depth resolution=1 decimation=1
+select 5=1 with 6=3
+readback 05=1 06=3
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=4719 slots_used=7313 failed_slots=0 bytes=13955640 invalid=0 81:45 82:7223 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=2087512050..2173524413]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=2087641344..2173734009]
+request depth_format=3
+depth resolution=1 decimation=1
+select 5=3 with 6=1
+readback 05=3 06=1
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=2792 slots_used=9240 failed_slots=0 bytes=17707500 invalid=0 81:45 82:9150 85:45 [type=8 frames=44 length=390400 size_changes=0 ticks=2273841759..2359934424]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=2275843914..2361936579]
+16-bit packet sample only, untrimmed VGA exceeds endpoint bandwidth
+request depth_format=0
+depth resolution=1 decimation=1
+select 5=1 with 6=2
+readback 05=1 06=2
+readback depth_format=0
+ep=81 xfers=94 failed=0 slots_empty=4719 slots_used=7313 failed_slots=0 bytes=13955640 invalid=0 81:45 82:7223 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=2459565525..2545577888]
+ep=82 xfers=94 failed=0 slots_empty=3298 slots_used=8734 failed_slots=0 bytes=15342528 invalid=2168 71:45 72:6485 75:36 [type=7 frames=35 length=257636 size_changes=34 ticks=2460042174..2546134839]
+   invalid_bytes=3815680 short_slots=0 shifted_headers=0 sequence_gaps=1195
+   type=7 min=233040 max=270744
+   little_endian_words=5681696 bit_union=07ff value_2047=84.08%
+16-bit packet sample only, untrimmed VGA exceeds endpoint bandwidth
+request depth_format=0
+depth resolution=1 decimation=1
+select 5=1 with 6=3
+readback 05=1 06=3
+readback depth_format=0
+ep=81 xfers=94 failed=0 slots_empty=4720 slots_used=7312 failed_slots=0 bytes=13951824 invalid=0 81:45 82:7221 85:46 [type=8 frames=45 length=307200 size_changes=0 ticks=2643591975..2731604625]
+ep=82 xfers=94 failed=0 slots_empty=3316 slots_used=8716 failed_slots=0 bytes=15304364 invalid=2126 71:45 72:6505 75:40 [type=7 frames=39 length=241312 size_changes=38 ticks=2644240434..2730333099]
+   invalid_bytes=3741760 short_slots=0 shifted_headers=0 sequence_gaps=1191
+   type=7 min=227920 max=268588
+   little_endian_words=5707102 bit_union=07ff value_2047=91.72%
+restored decimation=0 resolution=1 format=3

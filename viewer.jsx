@@ -16,16 +16,37 @@ const record = {
   changed: 4,
 };
 
-const feeds = {
-  dual: { rgb: record.rgb, depth: record.depth },
-  "ir-depth": { ir: record.ir, depth: record.depth },
-  rgb: { rgb: record.rgb },
-  ir: { ir: record.ir },
+const layouts = {
+  dual: { label: "RGB + Depth", key: "D" },
+  "ir-depth": { label: "IR + Depth", key: "I" },
+  "rgb-ir": { label: "RGB + IR" },
+  "rgb-depth-ir": { label: "RGB + Depth + IR" },
 };
 
+const viewNames = [...Object.keys(layouts), "rgb", "ir"];
 const selectionChanged = "Another tab changed the camera selection";
+const staleAfterMs = 500;
 
 class ViewChanged extends Error {}
+
+async function loadViews(signal) {
+  const response = await fetch("/api/views", { cache: "no-store", signal });
+  if (!response.ok) throw new Error("Cannot read camera layouts");
+  const views = await response.json();
+  for (const name of viewNames) {
+    const { feeds, reason } = views[name] ?? {};
+    if (
+      !Array.isArray(feeds) ||
+      !feeds.length ||
+      new Set(feeds).size !== feeds.length ||
+      !feeds.every((mode) => typeof mode === "string" && Object.hasOwn(cameras, mode)) ||
+      (reason !== null && (typeof reason !== "string" || !reason.trim()))
+    ) {
+      views[name] = { feeds: [], reason: "Unavailable with this driver." };
+    }
+  }
+  return views;
+}
 
 function createOutput(canvas, mode) {
   canvas.width = 640;
@@ -41,6 +62,7 @@ function createOutput(canvas, mode) {
     writing: new Uint8Array(bytes),
     latest: new Uint8Array(bytes),
     timestamp: -1n,
+    expiry: null,
     dirty: false,
     sampleStart: null,
     count: 0,
@@ -116,7 +138,7 @@ function createParser(outputs, schedule, report) {
           output.writing = output.latest;
           output.latest = buffer;
           output.dirty = true;
-          schedule();
+          schedule(output);
         }
       }
       buffer = header;
@@ -125,7 +147,7 @@ function createParser(outputs, schedule, report) {
   };
 }
 
-async function streamCameras(view, canvases, response, signal, setFrames) {
+async function streamCameras(feeds, canvases, response, signal, setFrames) {
   if (response.status === 409) throw new ViewChanged();
   if (!response.ok) {
     throw new Error("Capture unavailable");
@@ -133,8 +155,8 @@ async function streamCameras(view, canvases, response, signal, setFrames) {
   if (signal.aborted) return;
 
   const outputs = {};
-  for (const [mode, type] of Object.entries(feeds[view])) {
-    outputs[type] = createOutput(canvases[mode].current, mode);
+  for (const mode of feeds) {
+    outputs[record[mode]] = createOutput(canvases[mode].current, mode);
   }
   const panels = Object.values(outputs);
   let scheduled = null;
@@ -161,19 +183,29 @@ async function streamCameras(view, canvases, response, signal, setFrames) {
     }
   }
 
-  function schedule() {
+  function schedule(panel) {
+    clearTimeout(panel.expiry);
+    panel.expiry = setTimeout(() => {
+      if (signal.aborted) return;
+      markWaiting(panel, "Waiting for fresh frames");
+    }, staleAfterMs);
     if (scheduled === null) scheduled = requestAnimationFrame(paint);
+  }
+
+  function markWaiting(panel, error) {
+    clearTimeout(panel.expiry);
+    panel.dirty = false;
+    panel.sampleStart = null;
+    panel.count = 0;
+    setFrames((current) =>
+      current[panel.mode]?.error === error ? current : { ...current, [panel.mode]: { error } },
+    );
   }
 
   function report(error) {
     for (const panel of panels) {
-      panel.dirty = false;
-      panel.sampleStart = null;
-      panel.count = 0;
       panel.timestamp = -1n;
-      setFrames((current) =>
-        current[panel.mode]?.error === error ? current : { ...current, [panel.mode]: { error } },
-      );
+      markWaiting(panel, error);
     }
   }
 
@@ -187,6 +219,7 @@ async function streamCameras(view, canvases, response, signal, setFrames) {
     }
   } finally {
     if (scheduled !== null) cancelAnimationFrame(scheduled);
+    for (const panel of panels) clearTimeout(panel.expiry);
     reader.releaseLock();
   }
 }
@@ -223,7 +256,7 @@ function CameraPanel({ mode, canvas, frame, waiting }) {
   );
 }
 
-function Capture({ view, modeQueue }) {
+function Capture({ view, feeds, modeQueue }) {
   const [frames, setFrames] = useState({});
   const [status, setStatus] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -248,8 +281,13 @@ function Capture({ view, modeQueue }) {
         modeQueue.current = modeQueue.current.then(changeMode, changeMode);
         const response = await modeQueue.current;
         if (signal.aborted) return;
+        if (response.status === 422) {
+          const { reason } = await response.json();
+          if (!signal.aborted) setStatus(reason);
+          return;
+        }
         setStatus("");
-        await streamCameras(view, canvases, response, signal, setFrames);
+        await streamCameras(feeds, canvases, response, signal, setFrames);
       } catch (error) {
         if (signal.aborted) return;
         controller.abort();
@@ -268,12 +306,12 @@ function Capture({ view, modeQueue }) {
       controller.abort();
       clearTimeout(retry);
     };
-  }, [view, attempt, modeQueue]);
+  }, [view, feeds, attempt, modeQueue]);
 
   return (
     <>
-      <div className="panels">
-        {Object.keys(feeds[view]).map((mode) => (
+      <div className="panels" style={{ "--columns": feeds.length }} data-ir={feeds.includes("ir")}>
+        {feeds.map((mode) => (
           <CameraPanel
             key={mode}
             mode={mode}
@@ -289,24 +327,95 @@ function Capture({ view, modeQueue }) {
         </button>
       ) : (
         <div className="capture-note">
-          {feeds[view].depth && (
-            <>
-              <span>{view === "ir-depth" ? "IR intensity and depth · same sensor" : "Concurrent streams"}</span>
-              <span>Depth · bright = near, black = no reading</span>
-            </>
+          {feeds.length > 1 && (
+            <span>
+              {feeds.includes("ir") && feeds.includes("depth")
+                ? "IR intensity and depth · same sensor"
+                : "Concurrent streams"}
+            </span>
           )}
+          {feeds.includes("depth") && <span>Depth · bright = near, black = no reading</span>}
         </div>
       )}
     </>
   );
 }
 
+function Controls({ views, view, single, select, switchCamera }) {
+  const reasons = [...new Set(viewNames.map((name) => views?.[name].reason).filter(Boolean))];
+  const canSwitch = views?.rgb.reason === null && views?.ir.reason === null;
+
+  function button(name, label, key) {
+    const reason = views?.[name].reason;
+    return (
+      <button
+        key={name}
+        type="button"
+        disabled={reason !== null}
+        title={reason || undefined}
+        aria-describedby={reason ? `reason-${reasons.indexOf(reason)}` : undefined}
+        aria-pressed={view === name}
+        onClick={() => select(name)}
+      >
+        {label} {key && <kbd>{key}</kbd>}
+      </button>
+    );
+  }
+
+  return (
+    <div className="controls">
+      <div className="selector layouts" role="group" aria-label="Concurrent streams">
+        {Object.entries(layouts).map(([name, { label, key }]) => button(name, label, key))}
+      </div>
+      <div className="selector" role="group" aria-label="Camera selection">
+        {button("rgb", "RGB", "1")}
+        <input
+          aria-label="Select camera"
+          aria-valuetext={cameras[single].name}
+          type="range"
+          min="0"
+          max="1"
+          step="1"
+          disabled={!canSwitch}
+          value={single === "ir" ? 1 : 0}
+          onChange={(event) => select(event.target.value === "1" ? "ir" : "rgb")}
+        />
+        {button("ir", "IR", "2")}
+        <button type="button" disabled={!canSwitch} onClick={switchCamera}>
+          Switch <kbd>V</kbd>
+        </button>
+      </div>
+      {reasons.map((reason, index) => (
+        <div className="availability" key={reason} id={`reason-${index}`}>{reason}</div>
+      ))}
+    </div>
+  );
+}
+
 function Viewer() {
-  const [view, setView] = useState("dual");
+  const [views, setViews] = useState(null);
+  const [view, setView] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [single, setSingle] = useState("rgb");
   const modeQueue = useRef(Promise.resolve());
+  const feeds = views?.[view]?.feeds;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    loadViews(signal).then((options) => {
+      if (signal.aborted) return;
+      setViews(options);
+      setView(viewNames.find((name) => options[name].reason === null));
+      if (options.rgb.reason !== null && options.ir.reason === null) setSingle("ir");
+    }).catch(() => {
+      if (!signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, []);
 
   function select(next) {
+    if (views?.[next]?.reason !== null) return;
     if (next === "rgb" || next === "ir") setSingle(next);
     setView(next);
   }
@@ -328,47 +437,26 @@ function Viewer() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, single]);
+  }, [views, single]);
 
   return (
-    <main className={feeds[view].depth ? "two-up" : "single"} data-view={view}>
+    <main data-columns={feeds?.length} data-view={view}>
       <header className="titlebar">
         <h1>Kinect camera viewer</h1>
         <span>Xbox 360</span>
       </header>
       <section className="viewer" aria-label="Kinect video">
-        <Capture key={view} view={view} modeQueue={modeQueue} />
-        <div className="controls">
-          <div className="selector" role="group" aria-label="Concurrent streams">
-            <button type="button" aria-pressed={view === "dual"} onClick={() => select("dual")}>
-              RGB + Depth <kbd>D</kbd>
-            </button>
-            <button type="button" aria-pressed={view === "ir-depth"} onClick={() => select("ir-depth")}>
-              IR + Depth <kbd>I</kbd>
-            </button>
+        {feeds ? (
+          <Capture key={view} view={view} feeds={feeds} modeQueue={modeQueue} />
+        ) : (
+          <div className="setup" role="status">
+            {failed
+              ? "Could not load camera layouts"
+              : views ? "No camera layouts available" : "Reading camera layouts"}
+            {(failed || views) && <button onClick={() => window.location.reload()}>Retry</button>}
           </div>
-          <div className="selector" role="group" aria-label="Camera selection">
-            <button type="button" aria-pressed={view === "rgb"} onClick={() => select("rgb")}>
-              RGB <kbd>1</kbd>
-            </button>
-            <input
-              aria-label="Select camera"
-              aria-valuetext={cameras[single].name}
-              type="range"
-              min="0"
-              max="1"
-              step="1"
-              value={single === "ir" ? 1 : 0}
-              onChange={(event) => select(event.target.value === "1" ? "ir" : "rgb")}
-            />
-            <button type="button" aria-pressed={view === "ir"} onClick={() => select("ir")}>
-              IR <kbd>2</kbd>
-            </button>
-            <button type="button" onClick={switchCamera}>
-              Switch <kbd>V</kbd>
-            </button>
-          </div>
-        </div>
+        )}
+        <Controls views={views} view={view} single={single} select={select} switchCamera={switchCamera} />
       </section>
     </main>
   );

@@ -10,10 +10,16 @@ from kinect import DRIVER_PATH, UsbCamera
 STREAMS = {
     "dual": ("rgb", "depth"),
     "ir-depth": ("ir", "depth"),
+    "rgb-ir": ("rgb", "ir"),
+    "rgb-depth-ir": ("rgb", "depth", "ir"),
     "rgb": ("rgb",),
     "ir": ("ir",),
 }
-TARGETS = (None, *STREAMS)
+VIEWS = {
+    name: {"feeds": feeds, "reason": UsbCamera.unsupported_reason(feeds)}
+    for name, feeds in STREAMS.items()
+}
+TARGETS = (None, *(name for name, view in VIEWS.items() if not view["reason"]))
 STALL_SECONDS = 6
 
 
@@ -43,6 +49,10 @@ class Kinect:
         self.condition.notify_all()
 
     def select(self, view):
+        if view not in VIEWS:
+            raise ValueError("Unknown camera layout")
+        if VIEWS[view]["reason"]:
+            raise ValueError(VIEWS[view]["reason"])
         with self.condition:
             if self.view == view:
                 return
@@ -148,8 +158,7 @@ def capture_device(sink, target):
             active = None
             while requested := TARGETS[target.value]:
                 if requested != active:
-                    video, *additional = STREAMS[requested]
-                    camera.configure(video, "depth" in additional)
+                    camera.configure_streams(STREAMS[requested])
                     active = requested
                 mode, _, _, pixels, received_ns = camera.receive()
                 sink.send((active, mode, received_ns))

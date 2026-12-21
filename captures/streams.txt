@@ -1,0 +1,78 @@
+application-12.bin version=01.01.2025
+  program starts at byte 0x10aa
+  selector 0x05 entry=0x3080
+  selector 0x06 entry=0x2fc0
+  selector 0x07 entry=0x1a26
+  video 1 branch=0x30b0 helper=0x9a14 argument=0
+  video 3 branch=0x30de helper=0x9a14 argument=1
+  depth nonzero branch=0x2fcf helper=0x5bc6 argument=1
+  RGB call=0x30ca output=0 helper=0x4802
+  IR call=0x3147 output=0 helper=0x4802
+  depth call=0x300b output=1 helper=0x4802
+  output index compared with 2 at 0x4803
+  set mode opcode=6 data=0x01fe entry=14f2 0001 0000 0000 0001
+  read AHB opcode=20 data=0x0244 entry=10e2 0002 0001 0000 0001
+  execute file opcode=24 data=0x0258 entry=0000 0000 0000 0000 0000
+  set mode and parameter 0 mask=0x1a accepted=[1, 3, 4]
+  maintenance mode 2 rejected at 0x1514 reply=0x57ee status=5 detail=0
+application-28.bin version=01.02.0810
+  program starts at byte 0xe6e
+  selector 0x05 entry=0x307a
+  selector 0x06 entry=0x2fba
+  selector 0x07 entry=0x1a20
+  video 1 branch=0x30aa helper=0xa024 argument=0
+  video 3 branch=0x30d8 helper=0xa024 argument=1
+  depth nonzero branch=0x2fc9 helper=0x5da6 argument=1
+  RGB call=0x30c4 output=0 helper=0x49e2
+  IR call=0x3141 output=0 helper=0x49e2
+  depth call=0x3005 output=1 helper=0x49e2
+  output index compared with 2 at 0x49e3
+  set mode opcode=6 data=0x01fe entry=14ec 0001 0000 0000 0001
+  read AHB opcode=20 data=0x0244 entry=10dc 0002 0001 0000 0001
+  execute file opcode=24 data=0x0258 entry=0000 0000 0000 0000 0000
+  set mode and parameter 0 mask=0x1a accepted=[1, 3, 4]
+  maintenance mode 2 rejected at 0x150e reply=0x59ce status=5 detail=0
+stream-preset-14.bin
+  type=9 version=01.01.2025
+  default parameter ids=[19, 20, 21, 36]
+stream-preset-22.bin
+  type=9 version=01.02.0810
+  identical payload to previous file of this type
+stream-preset-23.bin
+  type=11 version=01.02.0810
+  key=0x011e group=0x0100 words=22
+  key=0x020f group=0x0100 words=24
+  key=0x0000 group=0x0000 words=2
+stream-preset-26.bin
+  type=10 version=01.02.0810
+  key=0x010a group=0x0101 words=160
+  key=0x010f group=0x0101 words=160
+  key=0x011e group=0x0100 words=160
+  key=0x020f group=0x0100 words=190
+  key=0x011e group=0x0101 words=10
+  key=0x020f group=0x0101 words=10
+  key=0x001e group=0x0300 words=14
+  key=0x011e group=0x0300 words=18
+  key=0x321e group=0x0300 words=20
+  key=0x3c1e group=0x0300 words=20
+  key=0x000f group=0x0300 words=14
+  key=0x010f group=0x0300 words=18
+  key=0x320f group=0x0300 words=20
+  key=0x3c0f group=0x0300 words=20
+  key=0x000a group=0x0300 words=14
+  key=0x010a group=0x0300 words=18
+  key=0x320a group=0x0300 words=20
+  key=0x3c0a group=0x0300 words=20
+  key=0x0000 group=0x0000 words=2
+stream-preset-8.bin
+  type=10 version=01.01.2025
+  identical payload to previous file of this type
+stream-preset-9.bin
+  type=11 version=01.01.2025
+  identical payload to previous file of this type
+prime-processor-13.bin
+  type=17 version=01.01.2025
+  key=0x011e triples=40 0x3cxx=['0x3c20']
+prime-processor-27.bin
+  type=17 version=01.02.0810
+  identical payload to previous file of this type

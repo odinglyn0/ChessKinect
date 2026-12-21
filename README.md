@@ -1,4 +1,4 @@
-# Kinect Camera Viewer
+# ChessKinect
 
 Open [the viewer](http://127.0.0.1:8765/) to see the Xbox 360 Kinect's RGB and depth feeds side by side. They run concurrently at 640 × 480 with a target of 30 fps each. The two panels show separate frames with no compositing or synthetic stereo. The depth view maps the infrared sensor's disparity readings to grayscale. Brighter means nearer, and black means no reading. Contrast adapts to the scene.
 
@@ -8,6 +8,8 @@ Open [the viewer](http://127.0.0.1:8765/) to see the Xbox 360 Kinect's RGB and d
 | **I** | Raw infrared intensity on the left and depth from the same sensor on the right, both live |
 | **V** or the slider | Switch between single-camera views |
 | **1** or **2** | RGB only or raw IR only |
+
+The selector also lists **RGB + IR** and **RGB + Depth + IR**. Both controls are disabled with this driver. On the measured Xbox 360 Kinect, switching to raw IR replaces the color feed. The viewer hides a stalled image and its frame rate after 500 ms without a fresh frame. Each panel resumes independently.
 
 The Kinect v1 has one color imager and one infrared imager. RGB and raw IR intensity share USB endpoint `0x81`. The independent endpoint `0x82` carries processed depth. The viewer changes video mode on demand and keeps it running until the next selection. A hardware mode change takes time. The viewer only displays concurrent streams side by side. [Measurements on this Kinect](USB-CAPTURE.md) show how the channel selection limits RGB and raw IR capture.
 
@@ -35,7 +37,9 @@ Open `kinect.UsbCamera` as a context manager. Call `configure("rgb", True)` for 
 
 ## Local stream
 
-One same-origin `POST /api/stream-v2?view={view}` selects the view and streams the response continuously. A read-only client can subscribe to the active view with `GET /api/stream-v2?view={view}`. The view names are `dual`, `ir-depth`, `rgb` and `ir`. The server retains only the latest frame per feed so a slow viewer skips superseded frames. Changing view in another tab ends the old subscription.
+`GET /api/views` returns the ordered feeds and availability reason for each layout. A null reason means the driver supports that layout. The viewer reads this list once on startup. The available views are `dual`, `ir-depth`, `rgb` and `ir`. Requests for `rgb-ir` or `rgb-depth-ir` return HTTP 422 with the reason and leave the active capture running.
+
+One same-origin `POST /api/stream-v2?view={view}` selects the view and streams the response continuously. A read-only client can subscribe to the active view with `GET /api/stream-v2?view={view}`. The server retains only the latest frame per feed so a slow viewer skips superseded frames. Changing view in another tab ends the old subscription.
 
 The `application/octet-stream` body contains consecutive records. Each record starts with a 16-byte little-endian header (`<B3xIQ`) containing a one-byte kind, three reserved bytes, a four-byte payload length and an eight-byte host receipt timestamp in nanoseconds. Read exactly the declared number of bytes after each header. Transport chunk boundaries need not match records.
 
