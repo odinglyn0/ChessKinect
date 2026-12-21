@@ -46,6 +46,29 @@ The [offline inspector](tools/inspect_streams.py) checks for the same instructio
 
 In each application, the selector 5 branches for values 1 and 3 appear to call one helper with arguments 0 and 1. Selector 6 appears to distinguish zero from nonzero at entry, with a single enable path. Selector 7 points to a short stub. This interpretation agrees with the USB captures. It is an inference from matching instruction patterns, not a complete disassembly or proof of the chip's physical limits. No verified camera firmware build and recovery procedure was found for this model.
 
+## Output assignment and direct hardware access
+
+The same offline inspector follows the three stream start calls to a shared helper. The table shows program word offsets. The inferred arguments are 0 for both image modes and 1 for depth. The helper compares the output index with 2. Although the packet constructor contains a third case, initialization only sets up indices 0 and 1 in the code examined.
+
+| File version | RGB call | IR call | Depth call | Output helper | Initialization |
+| --- | --- | --- | --- | --- | --- |
+| 01.01.2025 | `0x30ca` | `0x3147` | `0x300b` | `0x4802` | `0x3fd8` |
+| 01.02.0810 | `0x30c4` | `0x3141` | `0x3005` | `0x49e2` | `0x41b6` |
+
+Both images contain a candidate host command table starting at data word `0x1e0`. The inspector checks the expected request lengths for six [PrimeSense commands](https://github.com/OpenNI/OpenNI2/blob/master/Source/Drivers/PS1080/Sensor/XnHostProtocol.h#L43-L70). The five words for Execute File (24) are zero in both images. No file execution was attempted. The register read entry exists, but the live camera rejected the request.
+
+| Camera state | One-time request | Device reply |
+| --- | --- | --- |
+| RGB + depth, selectors 1 and 2 | Read AHB (20) at candidate image control address `0x2a003c08` | 2, invalid command |
+| Idle, both selectors read back as 0 | Same register read | 2, invalid command |
+| Idle, mode 1 | Set mode (6) to maintenance (2) | 5, invalid parameters |
+| After the rejected change | Get mode (5) | Success, mode 1 |
+| RGB + depth after restart | Read sensor ID via I²C (11) on bus 0, address `0x5d`, register 0 | 2, invalid command |
+
+The [protocol definitions](https://github.com/OpenNI/OpenNI2/blob/master/Source/Drivers/PS1080/Sensor/XnHostProtocol.h#L158-L180) give the mode and reply codes. The register address is an inference from the application code. The failed read provides no evidence of what that address controls. Fixed parameters reported the IR/depth sensor on bus 0 at `0x5d` and color on bus 1 at `0x48`. These addresses alone cannot identify the sensor part or ribbon pinout.
+
+No chip register or flash writes were attempted. After restoring the viewer, a three-second sample of its binary stream contained 91 distinct color frames and 91 distinct depth previews. Both requested layouts still require an independent source of raw IR while color runs.
+
 ## Interpretation and limits
 
 The [legacy PrimeSense definitions](https://github.com/avin2/SensorKinect/blob/unstable/Include/XnIOParams.h#L166-L177) list a tentative color plus IR mode. This Kinect accepted those selector values, but the outgoing streams retained the image and depth roles. The [SensorKinect stream manager](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnFirmwareStreams.cpp#L121-L171) also treats RGB and infrared as mutually exclusive. Section 2.1 of [Kinect Unleashed](https://www.mva-org.jp/Proceedings/2013USB/papers/09-14.pdf#page=2) describes these image and disparity channels.

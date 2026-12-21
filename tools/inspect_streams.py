@@ -10,6 +10,40 @@ def decode_call(program, location):
     return (high & 255) << 8 | (low & 255), arg & 15
 
 
+def inspect_outputs(program, video, depth):
+    enable = None
+    for label, start in (("RGB", video + 70), ("IR", video + 195), ("depth", depth + 71)):
+        words = program[start : start + 5]
+        if len(words) != 5 or words[-1] != 0xA7D0 or 0xA651 not in words[:4]:
+            raise ValueError(f"Unknown output call for {label}")
+        values = {word >> 8: word & 255 for word in words[:4]}
+        if values.keys() != {0x2D, 0x3D, 0xA6}:
+            raise ValueError(f"Unknown output arguments for {label}")
+        slots = [word & 15 for word in words[:4] if word >> 4 == 0xA64]
+        target = values[0x3D] << 8 | values[0x2D]
+        if len(slots) != 1 or enable not in (None, target):
+            raise ValueError("Unrecognized output dispatch")
+        enable = target
+        print(f"  {label} call={start + 4:#06x} output={slots[0]} helper={enable:#06x}")
+    if program[enable : enable + 4] != (0xB916, 0xA142, 0x6F6C, 0x480A):
+        raise ValueError("Unknown output bounds check")
+    print(f"  output index compared with 2 at {enable + 1:#06x}")
+
+
+def inspect_commands(data):
+    base = 0x1E0
+    if len(data) < base + 25 * 5:
+        raise ValueError("Incomplete host command table")
+    for opcode, size in ((2, 1), (5, 0), (6, 1), (16, 3), (19, 1), (20, 2)):
+        offset = base + opcode * 5
+        if not data[offset] or data[offset + 1] != size:
+            raise ValueError("Unknown host command table")
+    for opcode, name in ((6, "set mode"), (20, "read AHB"), (24, "execute file")):
+        offset = base + opcode * 5
+        entry = " ".join(f"{word:04x}" for word in data[offset : offset + 5])
+        print(f"  {name} opcode={opcode} data={offset:#06x} entry={entry}")
+
+
 def inspect(path):
     raw = path.read_bytes()
     if len(raw) < 12 or len(raw) % 2:
@@ -45,6 +79,8 @@ def inspect(path):
     ):
         target, argument = decode_call(program, branch)
         print(f"  {label} branch={branch:#06x} helper={target:#06x} argument={argument}")
+    inspect_outputs(program, video, depth)
+    inspect_commands(data)
 
 
 def main():
