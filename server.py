@@ -2,16 +2,27 @@ import argparse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from signal import SIGTERM, signal
-from time import monotonic_ns
-from urllib.parse import parse_qs, quote, urlsplit
+from struct import Struct
+from urllib.parse import parse_qs, urlsplit
 
-from camera import Kinect, VIDEO_FORMATS
+from camera import LIVE, Kinect
 
 DIST = Path(__file__).resolve().parent / "dist"
+HEADER = Struct("<B3xIQ")
+KINDS = {
+    "status": 0,
+    "rgb": 1,
+    "depth": 2,
+    "ir": 3,
+    "changed": 4,
+    "held-rgb": 5,
+    "held-ir": 6,
+}
 
 
 class ViewerHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DIST, **kwargs)
@@ -21,29 +32,10 @@ class ViewerHandler(SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         url = urlsplit(self.path)
-        if url.path != "/api/frame":
+        if url.path != "/api/stream":
             super().do_GET()
             return
-        try:
-            after = int(parse_qs(url.query).get("after", ["0"])[0])
-        except ValueError:
-            self.send_error(400)
-            return
-        frame, status = self.server.camera.read(after)
-        if frame is None:
-            self.respond(204, {"X-Camera-Status": quote(status)})
-            return
-        self.respond(
-            200,
-            {
-                "Content-Type": "application/octet-stream",
-                "X-Camera-Mode": frame.mode,
-                "X-Frame-Sequence": str(frame.sequence),
-                "X-Frame-Width": str(frame.width),
-                "X-Frame-Height": str(frame.height),
-            },
-            frame.pixels,
-        )
+        self.send_stream(url, select=False)
 
     def do_POST(self):
         if (
@@ -52,27 +44,42 @@ class ViewerHandler(SimpleHTTPRequestHandler):
         ):
             self.send_error(403)
             return
-        mode = self.path.removeprefix("/api/mode/")
-        if self.path != f"/api/mode/{mode}" or mode not in VIDEO_FORMATS:
-            self.send_error(404)
+        url = urlsplit(self.path)
+        if url.path != "/api/stream":
+            self.send_response(410)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
-        self.server.camera.select(mode)
-        self.respond(204)
+        self.send_stream(url, select=True)
 
-    def respond(self, code, headers=None, body=b""):
-        self.send_response(code)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Capture-Instance", self.server.capture_instance)
-        for name, value in (headers or {}).items():
-            self.send_header(name, value)
-        if code != 204:
-            self.send_header("Content-Length", str(len(body)))
+    def send_stream(self, url, select):
+        view = parse_qs(url.query).get("view", [None])[0]
+        if view not in LIVE:
+            self.send_error(400)
+            return
+        if select:
+            self.server.camera.select(view)
+        if view != self.server.camera.view:
+            self.send_error(409)
+            return
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store, no-transform")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
         self.end_headers()
-        if body:
-            self.wfile.write(body)
+        try:
+            for kind, received_ns, data in self.server.camera.subscribe(view):
+                self.wfile.write(HEADER.pack(KINDS[kind], len(data), received_ns))
+                if data:
+                    self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def log_request(self, code="-", size="-"):
-        if str(code) not in {"200", "204", "304"}:
+        if str(code) not in {"200", "304", "410"}:
             super().log_request(code, size)
 
 
@@ -89,10 +96,9 @@ def main():
     try:
         camera = Kinect()
     except (OSError, RuntimeError) as error:
-        parser.exit(1, f"Install libfreenect with brew install libfreenect ({error})\n")
+        parser.exit(1, f"{error}\n")
     with ThreadingHTTPServer(("127.0.0.1", args.port), ViewerHandler) as server:
         server.camera = camera
-        server.capture_instance = str(monotonic_ns())
         signal(SIGTERM, stop_server)
         server.authority = f"127.0.0.1:{server.server_port}"
         camera.worker.start()
