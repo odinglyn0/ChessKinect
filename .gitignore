@@ -3,3 +3,7 @@ dist/
 node_modules/
 .driver/
 *.log
+
+.DS_Store
+.venv/
+.build/

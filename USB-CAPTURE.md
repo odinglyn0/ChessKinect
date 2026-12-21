@@ -26,3 +26,15 @@ The browser receives decoded pixels. One three-second observation of the IR + de
 The [legacy PrimeSense definitions](https://github.com/avin2/SensorKinect/blob/unstable/Include/XnIOParams.h#L166-L177) list a tentative color plus IR mode. This Kinect accepted those selector values, but the outgoing streams retained the image and depth roles. The [SensorKinect stream manager](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnFirmwareStreams.cpp#L121-L171) also treats RGB and infrared as mutually exclusive. Section 2.1 of [Kinect Unleashed](https://www.mva-org.jp/Proceedings/2013USB/papers/09-14.pdf#page=2) describes these image and disparity channels.
 
 The measurements apply to the connected unit, its installed firmware and the examined configurations. They do not establish the behavior of different firmware or a modified device. The viewer does not alternate exposures, repeat a held frame or label a depth preview as raw IR.
+
+## Reproduce the measurements on macOS
+
+The optional [route inspector](tools/route_trace.c) uses the same USB transfer code as the viewer. Build it with the viewer prerequisites in the [readme](README.md). Stop the viewer before running either capture because the tool needs exclusive access to the Kinect. It briefly reconfigures the two camera endpoints. It prints aggregate transport and pixel statistics without storing camera images.
+
+```sh
+python3 build_driver.py --tools
+.driver/route_trace routing
+.driver/route_trace packing
+```
+
+The routing command observes six channel selections for about 1.5 seconds each. The packing command observes five selections for about 1.1 seconds each. Each capture also allows time for stream setup. The selection lines show register writes in order. The readback lines show what the device acknowledged. Endpoint counts and sizes show what it actually sent.

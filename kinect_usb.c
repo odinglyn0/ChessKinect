@@ -145,6 +145,9 @@ static void collect_packet(CameraStream *stream, const uint8_t *packet, size_t l
 
 static void video_transfer(struct libusb_transfer *transfer) {
     KinectUsb *camera = transfer->user_data;
+#ifdef KINECT_TRANSFER_OBSERVER
+    KINECT_TRANSFER_OBSERVER(transfer);
+#endif
     --camera->in_flight;
     if (camera->closing) {
         return;
