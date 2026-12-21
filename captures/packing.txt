@@ -1,0 +1,32 @@
+interface=0 alternate=0 ep=81 type=1 max=1920 ep=82 type=1 max=1920
+version=5.1.0004 chip=00202020 fpga=010b system=0007
+select 6=2 then 5=1
+readback 05=1 06=2
+ep=81 xfers=69 failed=0 slots_empty=3462 slots_used=5370 failed_slots=0 bytes=10247832 invalid=0 81:33 82:5304 85:33 [type=8 frames=32 length=307200 size_changes=0 ticks=3787305806..3849314718]
+   8bit mean=138.71 marker=0.00% above_mid=48.30% consecutive_markers=0.00% nearby=18.98%
+ep=82 xfers=69 failed=0 slots_empty=824 slots_used=8008 failed_slots=0 bytes=14073752 invalid=0 71:33 72:7942 75:33 [type=7 frames=32 length=422400 size_changes=0 ticks=3786837102..3848903907]
+   11bit mean=1574.50 marker=65.23% above_mid=0.03% consecutive_markers=64.53% nearby=32.92%
+select 5=1 then 6=3
+readback 05=1 06=3
+ep=81 xfers=68 failed=0 slots_empty=3434 slots_used=5270 failed_slots=0 bytes=10055832 invalid=0 81:33 82:5204 85:33 [type=8 frames=32 length=307200 size_changes=0 ticks=3937327368..3999336281]
+   8bit mean=135.86 marker=0.00% above_mid=46.69% consecutive_markers=0.00% nearby=17.74%
+ep=82 xfers=69 failed=0 slots_empty=823 slots_used=8009 failed_slots=0 bytes=14075512 invalid=0 71:33 72:7943 75:33 [type=7 frames=32 length=422400 size_changes=0 ticks=3936998727..3999065532]
+   11bit mean=1562.69 marker=64.55% above_mid=0.03% consecutive_markers=63.89% nearby=33.70%
+select 6=2 then 5=3
+readback 05=3 06=2
+ep=81 xfers=69 failed=0 slots_empty=2048 slots_used=6784 failed_slots=0 bytes=13000860 invalid=0 81:33 82:6718 85:33 [type=8 frames=32 length=390400 size_changes=0 ticks=4085158197..4147225002]
+   10bit mean=220.98 marker=0.00% above_mid=9.76% consecutive_markers=0.00% nearby=15.61%
+ep=82 xfers=69 failed=0 slots_empty=836 slots_used=7996 failed_slots=0 bytes=14052016 invalid=0 71:33 72:7929 75:34 [type=7 frames=33 length=422400 size_changes=0 ticks=4085158197..4149227157]
+   11bit mean=1567.48 marker=64.19% above_mid=0.00% consecutive_markers=63.53% nearby=34.12%
+select 6=2 then 5=1
+readback 05=1 06=2
+ep=81 xfers=69 failed=0 slots_empty=3463 slots_used=5369 failed_slots=0 bytes=10245912 invalid=0 81:33 82:5303 85:33 [type=8 frames=32 length=307200 size_changes=0 ticks=4235370206..2411822]
+   8bit mean=135.52 marker=0.00% above_mid=46.52% consecutive_markers=0.00% nearby=17.69%
+ep=82 xfers=69 failed=0 slots_empty=1552 slots_used=7280 failed_slots=0 bytes=12794320 invalid=0 71:33 72:7214 75:33 [type=7 frames=32 length=384000 size_changes=0 ticks=4235319822..2419331]
+   10bit mean=912.37 marker=64.47% above_mid=25.04% consecutive_markers=63.79% nearby=33.86%
+select 5=1 then 6=3
+readback 05=1 06=3
+ep=81 xfers=69 failed=0 slots_empty=3462 slots_used=5370 failed_slots=0 bytes=10247832 invalid=0 81:33 82:5304 85:33 [type=8 frames=32 length=307200 size_changes=0 ticks=92424760..154433672]
+   8bit mean=133.83 marker=0.00% above_mid=45.53% consecutive_markers=0.00% nearby=17.96%
+ep=82 xfers=69 failed=0 slots_empty=1570 slots_used=7262 failed_slots=0 bytes=12762080 invalid=0 71:33 72:7195 75:34 [type=7 frames=33 length=384000 size_changes=0 ticks=92516306..156585266]
+   10bit mean=905.84 marker=63.99% above_mid=27.30% consecutive_markers=63.31% nearby=34.26%

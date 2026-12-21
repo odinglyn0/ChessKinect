@@ -18,6 +18,7 @@ const record = {
 
 const feeds = {
   dual: { rgb: record.rgb, depth: record.depth },
+  "ir-depth": { ir: record.ir, depth: record.depth },
   rgb: { rgb: record.rgb },
   ir: { ir: record.ir },
 };
@@ -288,9 +289,9 @@ function Capture({ view, modeQueue }) {
         </button>
       ) : (
         <div className="capture-note">
-          {view === "dual" && (
+          {feeds[view].depth && (
             <>
-              <span>Concurrent streams</span>
+              <span>{view === "ir-depth" ? "IR intensity and depth · same sensor" : "Concurrent streams"}</span>
               <span>Depth · bright = near, black = no reading</span>
             </>
           )}
@@ -319,6 +320,7 @@ function Viewer() {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.code === "KeyV") switchCamera();
       else if (event.code === "KeyC" || event.code === "KeyD") select("dual");
+      else if (event.code === "KeyI") select("ir-depth");
       else if (event.key === "1") select("rgb");
       else if (event.key === "2") select("ir");
       else return;
@@ -329,7 +331,7 @@ function Viewer() {
   }, [view, single]);
 
   return (
-    <main className={view === "dual" ? "two-up" : "single"} data-view={view}>
+    <main className={feeds[view].depth ? "two-up" : "single"} data-view={view}>
       <header className="titlebar">
         <h1>Kinect camera viewer</h1>
         <span>Xbox 360</span>
@@ -337,9 +339,12 @@ function Viewer() {
       <section className="viewer" aria-label="Kinect video">
         <Capture key={view} view={view} modeQueue={modeQueue} />
         <div className="controls">
-          <div className="selector" role="group" aria-label="Both cameras">
+          <div className="selector" role="group" aria-label="Concurrent streams">
             <button type="button" aria-pressed={view === "dual"} onClick={() => select("dual")}>
               RGB + Depth <kbd>D</kbd>
+            </button>
+            <button type="button" aria-pressed={view === "ir-depth"} onClick={() => select("ir-depth")}>
+              IR + Depth <kbd>I</kbd>
             </button>
           </div>
           <div className="selector" role="group" aria-label="Camera selection">

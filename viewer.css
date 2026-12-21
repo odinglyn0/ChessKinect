@@ -118,6 +118,7 @@ h2 span,
   background: #070809;
 }
 
+[data-view="ir-depth"] .stage,
 [data-view="ir"] .stage {
   aspect-ratio: 640 / 488;
 }

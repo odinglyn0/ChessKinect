@@ -5,10 +5,11 @@ Open [the viewer](http://127.0.0.1:8765/) to see the Xbox 360 Kinect's RGB and d
 | Control | View |
 | --- | --- |
 | **D** or **C** | Both live feeds, RGB on the left and IR-derived depth on the right |
+| **I** | Raw infrared intensity on the left and depth from the same sensor on the right, both live |
 | **V** or the slider | Switch between single-camera views |
 | **1** or **2** | RGB only or raw IR only |
 
-The Kinect v1 has one color imager and one infrared imager. RGB and raw IR intensity share USB endpoint `0x81`. The independent endpoint `0x82` carries processed depth. The viewer changes video mode on demand and keeps it running until the next selection. A hardware mode change takes time. This viewer supports raw infrared as a single-camera view. It only displays concurrent streams side by side.
+The Kinect v1 has one color imager and one infrared imager. RGB and raw IR intensity share USB endpoint `0x81`. The independent endpoint `0x82` carries processed depth. The viewer changes video mode on demand and keeps it running until the next selection. A hardware mode change takes time. The viewer only displays concurrent streams side by side. [Measurements on this Kinect](USB-CAPTURE.md) show how the channel selection limits RGB and raw IR capture.
 
 The visible range (approximately 380–780 nm) and infrared emitter wavelength (approximately 830 nm) are references. The device does not measure wavelength.
 
@@ -30,11 +31,11 @@ The service listens on loopback only. Stop it with **Ctrl+C**. If the device dis
 
 The project includes a user-space driver for the Xbox 360 Kinect camera (`045e:02ae`). It uses libusb for transport. The driver configures the streams, queues isochronous transfers, reassembles frames on completion and decodes Bayer RGB, packed 10-bit infrared and 11-bit depth. USB control requests and acknowledgments occur during setup, reconfiguration and shutdown. During capture, the driver blocks on transfer events.
 
-Open `kinect.UsbCamera` as a context manager. Call `configure("rgb", True)` for dual capture, `configure("rgb", False)` for color only, or `configure("ir", False)` for infrared only. Each blocking `receive()` returns `(mode, width, height, pixels, received_ns)` for the next completed frame. The timestamp comes from the host monotonic clock when the last USB packet is processed. Use each handle from one thread.
+Open `kinect.UsbCamera` as a context manager. Call `configure("rgb", True)` for RGB and depth, `configure("ir", True)` for IR and depth, `configure("rgb", False)` for color only, or `configure("ir", False)` for infrared only. Each blocking `receive()` returns `(mode, width, height, pixels, received_ns)` for the next completed frame. The timestamp comes from the host monotonic clock when the last USB packet is processed. Use each handle from one thread.
 
 ## Local stream
 
-One same-origin `POST /api/stream-v2?view={view}` selects the view and streams the response continuously. A read-only client can subscribe to the active view with `GET /api/stream-v2?view={view}`. The view names are `dual`, `rgb` and `ir`. The server retains only the latest frame per feed so a slow viewer skips superseded frames. Changing view in another tab ends the old subscription.
+One same-origin `POST /api/stream-v2?view={view}` selects the view and streams the response continuously. A read-only client can subscribe to the active view with `GET /api/stream-v2?view={view}`. The view names are `dual`, `ir-depth`, `rgb` and `ir`. The server retains only the latest frame per feed so a slow viewer skips superseded frames. Changing view in another tab ends the old subscription.
 
 The `application/octet-stream` body contains consecutive records. Each record starts with a 16-byte little-endian header (`<B3xIQ`) containing a one-byte kind, three reserved bytes, a four-byte payload length and an eight-byte host receipt timestamp in nanoseconds. Read exactly the declared number of bytes after each header. Transport chunk boundaries need not match records.
 

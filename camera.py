@@ -7,7 +7,12 @@ from time import monotonic
 
 from kinect import DRIVER_PATH, UsbCamera
 
-STREAMS = {"dual": ("rgb", "depth"), "rgb": ("rgb",), "ir": ("ir",)}
+STREAMS = {
+    "dual": ("rgb", "depth"),
+    "ir-depth": ("ir", "depth"),
+    "rgb": ("rgb",),
+    "ir": ("ir",),
+}
 TARGETS = (None, *STREAMS)
 STALL_SECONDS = 6
 
@@ -143,7 +148,8 @@ def capture_device(sink, target):
             active = None
             while requested := TARGETS[target.value]:
                 if requested != active:
-                    camera.configure(STREAMS[requested][0], requested == "dual")
+                    video, *additional = STREAMS[requested]
+                    camera.configure(video, "depth" in additional)
                     active = requested
                 mode, _, _, pixels, received_ns = camera.receive()
                 sink.send((active, mode, received_ns))
