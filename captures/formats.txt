@@ -1,0 +1,32 @@
+interface=0 alternate=0 ep=81 type=1 interval=1 max=1920 ep=82 type=1 interval=1 max=1920
+version=5.1.0004 chip=00202020 fpga=010b system=0007
+request depth_format=4
+select 5=1 with 6=2
+readback 05=1 06=2
+readback depth_format=4
+ep=81 xfers=94 failed=0 slots_empty=4742 slots_used=7290 failed_slots=0 bytes=13911480 invalid=0 81:45 82:7200 85:45 [type=8 frames=45 length=307200 size_changes=0 ticks=64471028..152483678]
+ep=82 xfers=94 failed=0 slots_empty=1633 slots_used=10399 failed_slots=0 bytes=18262520 invalid=1227 71:45 72:9082 75:45 [type=7 frames=44 length=342472 size_changes=43 ticks=66632799..152725464]
+   invalid_bytes=2159520 short_slots=0 shifted_headers=0 sequence_gaps=312
+   type=7 min=339192 max=381460
+request depth_format=4
+select 5=1 with 6=3
+readback 05=1 06=3
+readback depth_format=4
+ep=81 xfers=94 failed=0 slots_empty=4719 slots_used=7313 failed_slots=0 bytes=13955640 invalid=0 81:45 82:7223 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=242496615..328508978]
+ep=82 xfers=94 failed=0 slots_empty=1620 slots_used=10412 failed_slots=0 bytes=18284952 invalid=1212 71:45 72:9110 75:45 [type=7 frames=44 length=350856 size_changes=43 ticks=242822439..328915104]
+   invalid_bytes=2133120 short_slots=0 shifted_headers=0 sequence_gaps=313
+   type=7 min=339008 max=380372
+request depth_format=1
+select 5=1 with 6=2
+readback 05=1 06=2
+readback depth_format=1
+ep=81 xfers=94 failed=0 slots_empty=4719 slots_used=7313 failed_slots=0 bytes=13955640 invalid=0 81:45 82:7223 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=418521915..504534278]
+ep=82 xfers=94 failed=0 slots_empty=10255 slots_used=1777 failed_slots=0 bytes=3092516 invalid=0 71:45 72:1687 75:45 [type=7 frames=44 length=68080 size_changes=43 ticks=419012079..505104744]
+   type=7 min=67268 max=68892
+request depth_format=1
+select 5=1 with 6=3
+readback 05=1 06=3
+readback depth_format=1
+ep=81 xfers=94 failed=0 slots_empty=4719 slots_used=7313 failed_slots=0 bytes=13955640 invalid=0 81:45 82:7223 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=594547215..680559578]
+ep=82 xfers=94 failed=0 slots_empty=10246 slots_used=1786 failed_slots=0 bytes=3099488 invalid=0 71:45 72:1696 75:45 [type=7 frames=44 length=68612 size_changes=43 ticks=595201719..681294384]
+   type=7 min=67460 max=69224

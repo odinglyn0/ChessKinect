@@ -25,6 +25,27 @@ The browser receives decoded pixels. One three-second observation of the IR + de
 
 The [320 × 240 capture log](captures/qvga.txt) records both color and infrared selector assignments in both startup orders. The device accepted [the QVGA preset](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnHostProtocol.cpp#L178-L229) for all three resolution registers. Each attempt failed on the first stream start with [status 5, invalid parameters](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnHostProtocol.h#L130-L144). No QVGA frames arrived. The inspector restored all three resolution registers to VGA and verified the readback. This result leaves the bandwidth question open because the device rejected the preset before streaming.
 
+## Both selectors in one USB request
+
+The [grouped capture](captures/grouped.txt) sent both stream selectors in the same [parameter command](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnHostProtocol.cpp#L1797-L1829). The camera acknowledged both values. With color selected on the first input, the second input continued to follow the selected depth packing. It sent 422,400 bytes per frame in 11-bit mode and 384,000 in 10-bit mode. Swapping the two requested sources put raw IR on the first input and left depth on the second.
+
+The [format comparison](captures/formats.txt) held RGB constant and compared ordinary depth with the request for infrared on the second input. [Compressed depth](https://github.com/avin2/SensorKinect/blob/unstable/Include/XnStreamParams.h#L483-L498) produced 67,268–68,892 bytes per frame for depth and 67,460–69,224 bytes for the IR request. Both returned only depth packet flags on that input. Format 4 showed 312 and 313 sequence gaps respectively, with over 1,200 malformed packets in each observation. Those partial frames cannot establish an additional image source.
+
+At 30 fps the measured uncompressed Bayer, IR and 11-bit depth payloads require 33.60 MB/s in total. The [endpoint descriptors](captures/qvga.txt) allow at most 30.72 MB/s before headers at high speed (two endpoints × 1,920 bytes × 8,000 intervals per second). Compression could reduce the bandwidth requirement. It did not expose a third stream.
+
+## What the camera firmware shows
+
+The [file inventory](captures/firmware.txt) contains two [camera applications](https://github.com/OpenNI/OpenNI2/blob/master/Source/Drivers/PS1080/PS1080Console/PS1080Console.cpp#L435-L495). The inventory version numbers are file metadata. The running camera separately reports firmware 5.1.0004. Both files include the USB product string Xbox NUI Camera. The inspection used the [file listing and read commands](https://github.com/OpenNI/OpenNI2/blob/master/Source/Drivers/PS1080/Sensor/XnHostProtocol.cpp#L2284-L2409). Neither image was executed, changed or flashed by the inspector.
+
+The [offline inspector](tools/inspect_streams.py) checks for the same instruction patterns in each application. It treats the program as little-endian 16-bit words and checks the candidate parameter table against the [known stream selectors](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnParams.h#L28-L39). The following addresses are word offsets into the program section.
+
+| File version | Selector 5 entry | Color / IR helper | Selector 6 entry | Nonzero helper |
+| --- | --- | --- | --- | --- |
+| 01.01.2025 | 0x3080 | 0x9a14 | 0x2fc0 | 0x5bc6 |
+| 01.02.0810 | 0x307a | 0xa024 | 0x2fba | 0x5da6 |
+
+In each application, the selector 5 branches for values 1 and 3 appear to call one helper with arguments 0 and 1. Selector 6 appears to distinguish zero from nonzero at entry, with a single enable path. Selector 7 points to a short stub. This interpretation agrees with the USB captures. It is an inference from matching instruction patterns, not a complete disassembly or proof of the chip's physical limits. No verified camera firmware build and recovery procedure was found for this model.
+
 ## Interpretation and limits
 
 The [legacy PrimeSense definitions](https://github.com/avin2/SensorKinect/blob/unstable/Include/XnIOParams.h#L166-L177) list a tentative color plus IR mode. This Kinect accepted those selector values, but the outgoing streams retained the image and depth roles. The [SensorKinect stream manager](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnFirmwareStreams.cpp#L121-L171) also treats RGB and infrared as mutually exclusive. Section 2.1 of [Kinect Unleashed](https://www.mva-org.jp/Proceedings/2013USB/papers/09-14.pdf#page=2) describes these image and disparity channels.
@@ -40,8 +61,20 @@ python3 build_driver.py --tools
 .driver/route_trace routing
 .driver/route_trace packing
 .driver/route_trace qvga
+.driver/route_trace grouped
+.driver/route_trace formats
 ```
 
 The routing command observes six channel selections for about 1.5 seconds each. The packing command observes five selections for about 1.1 seconds each. Each capture also allows time for stream setup. The selection lines show register writes in order. The readback lines show what the device acknowledged. Endpoint counts and sizes show what it actually sent.
 
 The optional `qvga` command tries four starts at 30 fps, restores VGA and exits with a nonzero status if any start failed. Check the final readback for `color=1 infrared=1 depth=1`.
+
+The `grouped` command sends both selectors together. The `formats` command compares compressed and 12-bit depth settings with each selector value. Run each separately with the viewer stopped.
+
+For read-only firmware inspection, run the following from the repository root with the camera free. The first command only prints inventory metadata. The second saves application files locally with owner-only permissions and refuses to replace existing files. Skip it when the files already exist. The Python step works offline. Keep the device binaries in the ignored `.driver` directory.
+
+```sh
+.driver/route_trace firmware
+.driver/route_trace applications
+python3 tools/inspect_streams.py .driver/application-*.bin
+```
