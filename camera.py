@@ -8,8 +8,6 @@ from time import monotonic
 from kinect import DRIVER_PATH, UsbCamera
 
 STREAMS = {"dual": ("rgb", "depth"), "rgb": ("rgb",), "ir": ("ir",)}
-LIVE = {"dual": "dual", "rgb": "rgb", "ir": "ir", "pair": "ir", "pair-rgb": "rgb"}
-HELD = {"pair": "rgb", "pair-rgb": "ir"}
 TARGETS = (None, *STREAMS)
 STALL_SECONDS = 6
 
@@ -39,20 +37,14 @@ class Kinect:
         self.revision += 1
         self.condition.notify_all()
 
-    def set_target(self):
-        held = HELD.get(self.view)
-        target = held if held and held not in self.frames else LIVE[self.view]
-        self.target.value = TARGETS.index(target)
-
     def select(self, view):
         with self.condition:
             if self.view == view:
                 return
-            held = HELD.get(view)
-            self.frames = {held: self.frames[held]} if held in self.frames else {}
+            self.frames.clear()
             self.view = view
             self.status = "Switching cameras"
-            self.set_target()
+            self.target.value = TARGETS.index(view)
             self.publish()
 
     def subscribe(self, view):
@@ -73,8 +65,7 @@ class Kinect:
             for mode, frame in frames.items():
                 if seen.get(mode) is frame:
                     continue
-                kind = f"held-{mode}" if mode == HELD.get(view) else mode
-                yield kind, frame.received_ns, frame.pixels
+                yield mode, frame.received_ns, frame.pixels
             seen = frames
         yield "changed", 0, b""
 
@@ -97,7 +88,6 @@ class Kinect:
                     self.status = (
                         str(error) or "Camera connection interrupted. Reconnecting…"
                     )
-                    self.set_target()
                     self.publish()
                 self.stopped.wait(1)
 
@@ -133,8 +123,6 @@ class Kinect:
                     if capture != TARGETS[self.target.value]:
                         continue
                     self.frames[mode] = Frame(mode, received_ns, pixels)
-                    if mode == HELD.get(self.view):
-                        self.set_target()
                     self.publish()
         finally:
             source.close()

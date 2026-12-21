@@ -99,14 +99,6 @@ h2 span,
   color: var(--accent);
 }
 
-.rate[data-held="true"] {
-  color: #efca93;
-}
-
-.rate[data-held="true"]::before {
-  border-radius: 1px;
-}
-
 .rate::before {
   content: "";
   display: inline-block;
@@ -126,8 +118,6 @@ h2 span,
   background: #070809;
 }
 
-[data-view="pair"] .stage,
-[data-view="pair-rgb"] .stage,
 [data-view="ir"] .stage {
   aspect-ratio: 640 / 488;
 }
@@ -260,7 +250,7 @@ kbd {
   }
 }
 
-@media (max-width: 590px) {
+@media (max-width: 640px) {
   .two-up .camera-header,
   .two-up .metadata {
     flex-direction: column;

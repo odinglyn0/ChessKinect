@@ -5,7 +5,7 @@ from signal import SIGTERM, signal
 from struct import Struct
 from urllib.parse import parse_qs, urlsplit
 
-from camera import LIVE, Kinect
+from camera import STREAMS, Kinect
 
 DIST = Path(__file__).resolve().parent / "dist"
 HEADER = Struct("<B3xIQ")
@@ -15,8 +15,6 @@ KINDS = {
     "depth": 2,
     "ir": 3,
     "changed": 4,
-    "held-rgb": 5,
-    "held-ir": 6,
 }
 
 
@@ -32,7 +30,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         url = urlsplit(self.path)
-        if url.path != "/api/stream":
+        if url.path != "/api/stream-v2":
             super().do_GET()
             return
         self.send_stream(url, select=False)
@@ -45,7 +43,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         url = urlsplit(self.path)
-        if url.path != "/api/stream":
+        if url.path != "/api/stream-v2":
             self.send_response(410)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -54,7 +52,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     def send_stream(self, url, select):
         view = parse_qs(url.query).get("view", [None])[0]
-        if view not in LIVE:
+        if view not in STREAMS:
             self.send_error(400)
             return
         if select:

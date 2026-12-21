@@ -14,14 +14,10 @@ const record = {
   depth: 2,
   ir: 3,
   changed: 4,
-  heldRgb: 5,
-  heldIr: 6,
 };
 
 const feeds = {
   dual: { rgb: record.rgb, depth: record.depth },
-  pair: { rgb: record.heldRgb, ir: record.ir },
-  "pair-rgb": { rgb: record.rgb, ir: record.heldIr },
   rgb: { rgb: record.rgb },
   ir: { ir: record.ir },
 };
@@ -30,7 +26,7 @@ const selectionChanged = "Another tab changed the camera selection";
 
 class ViewChanged extends Error {}
 
-function createOutput(canvas, mode, type) {
+function createOutput(canvas, mode) {
   canvas.width = 640;
   canvas.height = cameras[mode].height;
   const context = canvas.getContext("2d", { alpha: false, desynchronized: true });
@@ -39,7 +35,6 @@ function createOutput(canvas, mode, type) {
   const bytes = canvas.width * canvas.height * (mode === "rgb" ? 3 : 1);
   return {
     mode,
-    held: type === record.heldRgb || type === record.heldIr,
     context,
     image,
     writing: new Uint8Array(bytes),
@@ -138,7 +133,7 @@ async function streamCameras(view, canvases, response, signal, setFrames) {
 
   const outputs = {};
   for (const [mode, type] of Object.entries(feeds[view])) {
-    outputs[type] = createOutput(canvases[mode].current, mode, type);
+    outputs[type] = createOutput(canvases[mode].current, mode);
   }
   const panels = Object.values(outputs);
   let scheduled = null;
@@ -160,7 +155,7 @@ async function streamCameras(view, canvases, response, signal, setFrames) {
       panel.count = 0;
       setFrames((current) => ({
         ...current,
-        [panel.mode]: { ready: true, held: panel.held, fps },
+        [panel.mode]: { ready: true, fps },
       }));
     }
   }
@@ -198,20 +193,19 @@ async function streamCameras(view, canvases, response, signal, setFrames) {
 function CameraPanel({ mode, canvas, frame, waiting }) {
   const camera = cameras[mode];
   const ready = Boolean(frame?.ready);
-  const held = Boolean(frame?.held);
   return (
     <section className="camera-panel" aria-label={`${camera.name} camera`}>
       <header className="camera-header">
         <h2><span>Camera {camera.number}</span> {camera.name}</h2>
-        <span className="rate" data-ready={ready} data-held={held}>
-          {!ready ? "Waiting" : held ? "Held snapshot" : "Live"}
-          {!held && frame?.fps && ` · ${frame.fps} fps`}
+        <span className="rate" data-ready={ready}>
+          {ready ? "Live" : "Waiting"}
+          {frame?.fps && ` · ${frame.fps} fps`}
         </span>
       </header>
       <div className="stage">
         <canvas
           ref={canvas}
-          aria-label={`${held ? "Held" : "Live"} ${camera.name} frame`}
+          aria-label={`Live ${camera.name} frame`}
           hidden={!ready}
         />
         {!ready && (
@@ -228,7 +222,7 @@ function CameraPanel({ mode, canvas, frame, waiting }) {
   );
 }
 
-function Capture({ view, modeQueue, comparing }) {
+function Capture({ view, modeQueue }) {
   const [frames, setFrames] = useState({});
   const [status, setStatus] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -241,7 +235,7 @@ function Capture({ view, modeQueue, comparing }) {
 
     async function changeMode() {
       if (signal.aborted) return;
-      return fetch(`/api/stream?view=${view}`, {
+      return fetch(`/api/stream-v2?view=${view}`, {
         method: "POST",
         cache: "no-store",
         signal,
@@ -300,12 +294,6 @@ function Capture({ view, modeQueue, comparing }) {
               <span>Depth · bright = near, black = no reading</span>
             </>
           )}
-          {comparing && (
-            <>
-              <span>RGB and raw IR share one video channel</span>
-              <span>Press V to swap the live feed</span>
-            </>
-          )}
         </div>
       )}
     </>
@@ -316,39 +304,21 @@ function Viewer() {
   const [view, setView] = useState("dual");
   const [single, setSingle] = useState("rgb");
   const modeQueue = useRef(Promise.resolve());
-  const previous = useRef("dual");
-  const comparing = view === "pair" || view === "pair-rgb";
-  const live = comparing ? (view === "pair" ? "ir" : "rgb") : single;
 
   function select(next) {
     if (next === "rgb" || next === "ir") setSingle(next);
     setView(next);
   }
 
-  function toggleComparison() {
-    if (comparing) {
-      select(previous.current);
-    } else {
-      previous.current = view;
-      select(view === "ir" ? "pair-rgb" : "pair");
-    }
-  }
-
-  function chooseCamera(mode) {
-    if (comparing) select(mode === "rgb" ? "pair-rgb" : "pair");
-    else select(mode);
-  }
-
   function switchCamera() {
-    chooseCamera(live === "rgb" ? "ir" : "rgb");
+    select(single === "rgb" ? "ir" : "rgb");
   }
 
   useEffect(() => {
     function onKey(event) {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.code === "KeyV") switchCamera();
-      else if (event.code === "KeyC") toggleComparison();
-      else if (event.code === "KeyD") select("dual");
+      else if (event.code === "KeyC" || event.code === "KeyD") select("dual");
       else if (event.key === "1") select("rgb");
       else if (event.key === "2") select("ir");
       else return;
@@ -359,20 +329,17 @@ function Viewer() {
   }, [view, single]);
 
   return (
-    <main className={view === "dual" || comparing ? "two-up" : "single"} data-view={view}>
+    <main className={view === "dual" ? "two-up" : "single"} data-view={view}>
       <header className="titlebar">
         <h1>Kinect camera viewer</h1>
         <span>Xbox 360</span>
       </header>
       <section className="viewer" aria-label="Kinect video">
-        <Capture key={view} view={view} modeQueue={modeQueue} comparing={comparing} />
+        <Capture key={view} view={view} modeQueue={modeQueue} />
         <div className="controls">
           <div className="selector" role="group" aria-label="Both cameras">
             <button type="button" aria-pressed={view === "dual"} onClick={() => select("dual")}>
               RGB + Depth <kbd>D</kbd>
-            </button>
-            <button type="button" aria-pressed={comparing} onClick={toggleComparison}>
-              Compare RGB + IR <kbd>C</kbd>
             </button>
           </div>
           <div className="selector" role="group" aria-label="Camera selection">
@@ -380,20 +347,20 @@ function Viewer() {
               RGB <kbd>1</kbd>
             </button>
             <input
-              aria-label={comparing ? "Select live camera" : "Select camera"}
-              aria-valuetext={cameras[live].name}
+              aria-label="Select camera"
+              aria-valuetext={cameras[single].name}
               type="range"
               min="0"
               max="1"
               step="1"
-              value={live === "ir" ? 1 : 0}
-              onChange={(event) => chooseCamera(event.target.value === "1" ? "ir" : "rgb")}
+              value={single === "ir" ? 1 : 0}
+              onChange={(event) => select(event.target.value === "1" ? "ir" : "rgb")}
             />
             <button type="button" aria-pressed={view === "ir"} onClick={() => select("ir")}>
               IR <kbd>2</kbd>
             </button>
             <button type="button" onClick={switchCamera}>
-              {comparing ? "Swap live" : "Switch"} <kbd>V</kbd>
+              Switch <kbd>V</kbd>
             </button>
           </div>
         </div>

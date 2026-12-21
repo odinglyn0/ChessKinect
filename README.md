@@ -4,12 +4,11 @@ Open [the viewer](http://127.0.0.1:8765/) to see the Xbox 360 Kinect's RGB and d
 
 | Control | View |
 | --- | --- |
-| **D** | Both live feeds, RGB on the left and IR-derived depth on the right |
-| **C** | Compare RGB with raw infrared intensity. The active side streams continuously and the other side holds its last frame. Press again to leave comparison |
-| **V** or the slider | Swap the live camera in comparison, or switch between single-camera views |
+| **D** or **C** | Both live feeds, RGB on the left and IR-derived depth on the right |
+| **V** or the slider | Switch between single-camera views |
 | **1** or **2** | RGB only or raw IR only |
 
-The Kinect v1 has one color imager and one infrared imager. RGB and raw IR intensity share USB endpoint `0x81`. The independent endpoint `0x82` carries processed depth. The viewer changes video mode on demand and keeps it running until the next selection. A hardware mode change takes time. The unit cannot supply simultaneous raw RGB and raw IR or two viewpoints in the same band.
+The Kinect v1 has one color imager and one infrared imager. RGB and raw IR intensity share USB endpoint `0x81`. The independent endpoint `0x82` carries processed depth. The viewer changes video mode on demand and keeps it running until the next selection. A hardware mode change takes time. This viewer supports raw infrared as a single-camera view. It only displays concurrent streams side by side.
 
 The visible range (approximately 380–780 nm) and infrared emitter wavelength (approximately 830 nm) are references. The device does not measure wavelength.
 
@@ -35,7 +34,7 @@ Open `kinect.UsbCamera` as a context manager. Call `configure("rgb", True)` for 
 
 ## Local stream
 
-One same-origin `POST /api/stream?view={view}` selects the view and streams the response continuously. A read-only client can subscribe to the active view with `GET /api/stream?view={view}`. The view names are `dual`, `rgb`, `ir`, `pair` (live IR) and `pair-rgb` (live RGB). The server retains only the latest frame per feed so a slow viewer skips superseded frames. Changing view in another tab ends the old subscription.
+One same-origin `POST /api/stream-v2?view={view}` selects the view and streams the response continuously. A read-only client can subscribe to the active view with `GET /api/stream-v2?view={view}`. The view names are `dual`, `rgb` and `ir`. The server retains only the latest frame per feed so a slow viewer skips superseded frames. Changing view in another tab ends the old subscription.
 
 The `application/octet-stream` body contains consecutive records. Each record starts with a 16-byte little-endian header (`<B3xIQ`) containing a one-byte kind, three reserved bytes, a four-byte payload length and an eight-byte host receipt timestamp in nanoseconds. Read exactly the declared number of bytes after each header. Transport chunk boundaries need not match records.
 
@@ -46,7 +45,5 @@ The `application/octet-stream` body contains consecutive records. Each record st
 | 2 | Grayscale depth preview, 640 × 480 |
 | 3 | Infrared intensity, 640 × 488, 8 bits per pixel |
 | 4 | View changed, empty payload |
-| 5 | Held RGB frame, same format as kind 1 |
-| 6 | Held IR frame, same format as kind 3 |
 
-[OpenKinect USB protocol](https://openkinect.org/wiki/Protocol_Documentation#Cameras) · [Stream configuration](https://github.com/OpenKinect/libfreenect/blob/v0.7.5/src/cameras.c#L860-L1052) · [Visible spectrum](https://www.icnirp.org/en/frequencies/visible/index.html) · [Kinect v1 emitter and sensor description](https://www.mdpi.com/1424-8220/19/5/1072)
+[Stream configuration](https://github.com/OpenKinect/libfreenect/blob/v0.7.5/src/cameras.c#L860-L1052) · [Visible spectrum](https://www.icnirp.org/en/frequencies/visible/index.html) · [Kinect v1 emitter and sensor description](https://www.mdpi.com/1424-8220/19/5/1072)
