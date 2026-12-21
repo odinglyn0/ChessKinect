@@ -1,0 +1,35 @@
+interface=0 alternate=0 ep=81 type=1 interval=1 max=1920 ep=82 type=1 interval=1 max=1920
+version=5.1.0004 chip=00202020 fpga=010b system=0007
+request depth_format=3
+select 5=1 with 6=2
+crop readback depth=320x240 infrared=384x288
+readback 05=1 06=2
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=4718 slots_used=7314 failed_slots=0 bytes=13957560 invalid=0 81:45 82:7224 85:45 [type=8 frames=44 length=307200 size_changes=0 ticks=803327475..889339838]
+ep=82 xfers=94 failed=0 slots_empty=1124 slots_used=10908 failed_slots=0 bytes=19170360 invalid=0 71:45 72:10818 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=804259989..890352654]
+request depth_format=3
+restored crop defaults
+select 5=3 with 6=2
+crop readback depth=320x240 infrared=384x288
+readback 05=3 06=2
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=2792 slots_used=9240 failed_slots=0 bytes=17707500 invalid=0 81:45 82:9150 85:45 [type=8 frames=44 length=390400 size_changes=0 ticks=1028501349..1114594014]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=1030503504..1116596169]
+request depth_format=3
+restored crop defaults
+select 5=1 with 6=3
+crop readback depth=320x240 infrared=384x288
+readback 05=1 06=3
+readback depth_format=3
+ep=81 xfers=93 failed=0 slots_empty=4645 slots_used=7259 failed_slots=0 bytes=13853856 invalid=0 81:44 82:7171 85:44 [type=8 frames=43 length=307200 size_changes=0 ticks=1257392738..1341404813]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=1256747019..1342839684]
+request depth_format=3
+restored crop defaults
+select 5=3 with 6=1
+crop readback depth=320x240 infrared=384x288
+readback 05=3 06=1
+readback depth_format=3
+ep=81 xfers=94 failed=0 slots_empty=2792 slots_used=9240 failed_slots=0 bytes=17707500 invalid=0 81:46 82:9149 85:45 [type=8 frames=45 length=390400 size_changes=0 ticks=1482990534..1571085354]
+ep=82 xfers=94 failed=0 slots_empty=1123 slots_used=10909 failed_slots=0 bytes=19172120 invalid=0 71:45 72:10819 75:45 [type=7 frames=44 length=422400 size_changes=0 ticks=1484992689..1571085354]
+restored crop defaults
+restored depth format=3

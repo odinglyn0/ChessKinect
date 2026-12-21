@@ -25,6 +25,12 @@ The browser receives decoded pixels. One three-second observation of the IR + de
 
 The [320 × 240 capture log](captures/qvga.txt) records both color and infrared selector assignments in both startup orders. The device accepted [the QVGA preset](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnHostProtocol.cpp#L178-L229) for all three resolution registers. Each attempt failed on the first stream start with [status 5, invalid parameters](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnHostProtocol.h#L130-L144). No QVGA frames arrived. The inspector restored all three resolution registers to VGA and verified the readback. This result leaves the bandwidth question open because the device rejected the preset before streaming.
 
+The [crop capture](captures/regions.txt) used different [crop settings](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnParams.h#L64-L83) for depth (320 × 240) and IR (384 × 288) after starting the streams. The camera acknowledged the crop settings. Even the ordinary depth and IR reference captures continued to produce full-size payloads. Consequently crop size could not distinguish the source.
+
+The [decimation capture](captures/decimate.txt) kept the image sensors at VGA and used [the driver's 30 fps QVGA depth setting](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnSensorDepthStream.cpp#L278-L282). With decimation enabled, the depth resolution read back as 1 (VGA). Both the depth and IR requests on the second channel still produced 422,400-byte frames at 11 bits per sample.
+
+In the 16-bit packet sample, every observed little-endian word from a recognized depth packet had bits 11 through 15 clear. The bitwise union was `0x07ff` over 5,681,696 words for depth and 5,707,102 words when requesting IR. The missing depth code, 2047, occupied 84.08% and 91.72% of the samples respectively. Uncompressed 16-bit VGA needs 18.43 MB/s at 30 fps, exceeding this endpoint's ceiling of 15.36 MB/s. Both intervals had malformed packets and sequence gaps, so these statistics apply only to the sampled payloads. The inspector restored the crop, decimation, resolution and packing defaults.
+
 ## Both selectors in one USB request
 
 The [grouped capture](captures/grouped.txt) sent both stream selectors in the same [parameter command](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnHostProtocol.cpp#L1797-L1829). The camera acknowledged both values. With color selected on the first input, the second input continued to follow the selected depth packing. It sent 422,400 bytes per frame in 11-bit mode and 384,000 in 10-bit mode. Swapping the two requested sources put raw IR on the first input and left depth on the second.
@@ -69,6 +75,19 @@ The [protocol definitions](https://github.com/OpenNI/OpenNI2/blob/master/Source/
 
 No chip register or flash writes were attempted. After restoring the viewer, a three-second sample of its binary stream contained 91 distinct color frames and 91 distinct depth previews. Both requested layouts still require an independent source of raw IR while color runs.
 
+## Why maintenance mode returns status 5
+
+The [firmware inspection results](captures/streams.txt) show two independent checks of the requested mode in each application. The Set Mode handler and the current-mode parameter handler both appear to accept values below 5 whose bit is set in `0x1a`. The resulting set is 1 (normal operation), 3 (soft reset) and 4 (reboot). Maintenance is 2. Its bit is clear. The Set Mode handler takes the error branch before calling the internal mode setter. The reply helper emits status 5 and detail 0, matching the measured reply bytes `05 00 00 00`. The inferred check has no dependency on whether streams are running.
+
+| File version | Set Mode entry | Parameter 0 entry | Rejection branch target | Error reply helper |
+| --- | --- | --- | --- | --- |
+| 01.01.2025 | `0x14f2` | `0x2e5e` | `0x1514` | `0x57ee` |
+| 01.02.0810 | `0x14ec` | `0x2e58` | `0x150e` | `0x59ce` |
+
+The [OpenNI2 Set Mode wrapper](https://github.com/OpenNI/OpenNI2/blob/115cf06c6efea32304182d293eca16ca883c9150/Source/Drivers/PS1080/Sensor/XnHostProtocol.cpp#L1707-L1724) returns success unconditionally. The camera's own response and follow-up Get Mode therefore matter. The [file inventory](captures/firmware.txt) also has no entry of [type 15, Maintenance](https://github.com/OpenNI/OpenNI2/blob/115cf06c6efea32304182d293eca16ca883c9150/Source/Drivers/PS1080/PS1080Console/PS1080Console.cpp#L437-L455). That observation alone cannot establish what the boot firmware supports.
+
+The default settings, RGB sensor, depth sensor and processor files each have identical payloads across the two file versions. The processor file contains one apparent preset with key `0x011e` and 40 triples. Its only offset in the `0x3c00`–`0x3cff` range is `0x3c20`. No second image route was identified in these files. The mode rejection and image routing are separate findings. Entering maintenance would not by itself establish simultaneous RGB and raw IR support.
+
 ## Interpretation and limits
 
 The [legacy PrimeSense definitions](https://github.com/avin2/SensorKinect/blob/unstable/Include/XnIOParams.h#L166-L177) list a tentative color plus IR mode. This Kinect accepted those selector values, but the outgoing streams retained the image and depth roles. The [SensorKinect stream manager](https://github.com/avin2/SensorKinect/blob/unstable/Source/XnDeviceSensorV2/XnFirmwareStreams.cpp#L121-L171) also treats RGB and infrared as mutually exclusive. Section 2.1 of [Kinect Unleashed](https://www.mva-org.jp/Proceedings/2013USB/papers/09-14.pdf#page=2) describes these image and disparity channels.
@@ -86,6 +105,8 @@ python3 build_driver.py --tools
 .driver/route_trace qvga
 .driver/route_trace grouped
 .driver/route_trace formats
+.driver/route_trace regions
+.driver/route_trace decimate
 ```
 
 The routing command observes six channel selections for about 1.5 seconds each. The packing command observes five selections for about 1.1 seconds each. Each capture also allows time for stream setup. The selection lines show register writes in order. The readback lines show what the device acknowledged. Endpoint counts and sizes show what it actually sent.
@@ -94,10 +115,13 @@ The optional `qvga` command tries four starts at 30 fps, restores VGA and exits 
 
 The `grouped` command sends both selectors together. The `formats` command compares compressed and 12-bit depth settings with each selector value. Run each separately with the viewer stopped.
 
-For read-only firmware inspection, run the following from the repository root with the camera free. The first command only prints inventory metadata. The second saves application files locally with owner-only permissions and refuses to replace existing files. Skip it when the files already exist. The Python step works offline. Keep the device binaries in the ignored `.driver` directory.
+The `regions` and `decimate` commands compare four selector assignments. The latter also samples 16-bit packets. Both need the initial default settings for the parameters they change. Check the restoration readbacks before returning to the viewer.
+
+For read-only firmware inspection, run the following from the repository root with the camera free. The first command only prints inventory metadata. The next two save applications and stream presets locally with owner-only permissions and refuse to replace existing files. Skip those downloads when the files already exist. The Python step works offline. Keep the device binaries in the ignored `.driver` directory.
 
 ```sh
 .driver/route_trace firmware
 .driver/route_trace applications
-python3 tools/inspect_streams.py .driver/application-*.bin
+.driver/route_trace presets
+python3 tools/inspect_streams.py .driver/application-*.bin .driver/stream-preset-*.bin .driver/prime-processor-*.bin
 ```

@@ -28,6 +28,12 @@ static Stats samples[2];
 static bool packing;
 static bool qvga;
 static bool grouped;
+static bool regions;
+static bool decimate;
+static bool crops_touched;
+static bool decimation_touched;
+static uint16_t word_mask;
+static unsigned long word_count, missing_words;
 static unsigned bits_capture[2];
 static unsigned long count_values[2], max_values[2], mid_values[2], sums[2];
 static unsigned long min_legal[2], all_ones[2];
@@ -104,6 +110,15 @@ static void observe(struct libusb_transfer *transfer) {
         }
         if (!s->opened[type])
             continue;
+        if (decimate && transfer->endpoint == DEPTH_ENDPOINT && bits_capture[1] == 16 &&
+            (flag & 0xf0) == DEPTH_FLAGS) {
+            for (unsigned j = PACKET_HEADER_SIZE; j + 1 < p->actual_length; j += 2) {
+                uint16_t word = get_u16(d + j);
+                word_mask |= word;
+                missing_words += word == DEPTH_MISSING;
+                word_count++;
+            }
+        }
         if (packing)
             process_payload(transfer->endpoint == DEPTH_ENDPOINT, d, p->actual_length, flag);
         s->size[type] += p->actual_length - PACKET_HEADER_SIZE;
@@ -157,6 +172,9 @@ static void dump(void) {
                    bits_capture[i], sums[i] * scale / 100.0, scale * max_values[i],
                    scale * mid_values[i], scale * all_ones[i], scale * min_legal[i]);
         }
+        if (i == 1 && word_count)
+            printf("   little_endian_words=%lu bit_union=%04x value_2047=%.2f%%\n",
+                   word_count, (unsigned)word_mask, 100.0 * missing_words / word_count);
     }
 }
 
@@ -207,7 +225,7 @@ static int read_info(KinectUsb *camera, int opcode, uint16_t address) {
     return get_u16(reply + 10);
 }
 
-static int read_application(KinectUsb *camera, uint16_t id, unsigned words, const uint8_t *header) {
+static int read_firmware_file(KinectUsb *camera, uint16_t id, unsigned words, const uint8_t *header) {
     if (!words || words > 524288)
         return LIBUSB_ERROR_OVERFLOW;
     size_t size = words * 2;
@@ -221,7 +239,7 @@ static int read_application(KinectUsb *camera, uint16_t id, unsigned words, cons
         if (n == 10 && used == size + 6 && !memcmp(image, header, 6))
             break;
         if (n <= 10 || (size_t)(n - 10) > size + 6 - used) {
-            fprintf(stderr, "application %u stopped at %zu of %zu bytes, reply=%d\n",
+            fprintf(stderr, "file %u stopped at %zu of %zu bytes, reply=%d\n",
                     id, used, size, n);
             free(image);
             return n < 0 ? n : LIBUSB_ERROR_IO;
@@ -230,7 +248,10 @@ static int read_application(KinectUsb *camera, uint16_t id, unsigned words, cons
         used += n - 10;
     }
     char name[64];
-    snprintf(name, sizeof(name), ".driver/application-%u.bin", id);
+    unsigned type = get_u16(header);
+    const char *prefix = type == APPLICATION ? "application" :
+                         type == 17 ? "prime-processor" : "stream-preset";
+    snprintf(name, sizeof(name), ".driver/%s-%u.bin", prefix, id);
     FILE *target = fopen(name, "wbx");
     if (!target) {
         perror(name);
@@ -247,7 +268,7 @@ static int read_application(KinectUsb *camera, uint16_t id, unsigned words, cons
     return LIBUSB_SUCCESS;
 }
 
-static int firmware_inventory(KinectUsb *camera, bool save_applications) {
+static int firmware_inventory(KinectUsb *camera, const char *operation) {
     if (read_info(camera, 0, 0) < 0)
         return LIBUSB_ERROR_IO;
     unsigned next = 0;
@@ -267,13 +288,15 @@ static int firmware_inventory(KinectUsb *camera, bool save_applications) {
             if (id < next)
                 return LIBUSB_ERROR_IO;
             next = id + 1;
-            if ((type >= 2 && type <= 6) || type == 8 || type == 15 || type == 17) {
+            bool preset = (type >= 9 && type <= 11) || type == 17;
+            if ((type >= 2 && type <= 6) || type == 8 || type == 15 || preset) {
                 unsigned words = get_u16(entry + 12) | ((unsigned)get_u16(entry + 14) << 16);
                 printf("type=%u version=%02x.%02x.%04x words=%u read_only=%d\n",
                        type, entry[7], entry[6], get_u16(entry + 4), words,
                        !!(get_u16(entry + 18) & 0x8000));
-                if (save_applications && type == APPLICATION) {
-                    int result = read_application(camera, id, words, entry + 2);
+                if ((!strcmp(operation, "applications") && type == APPLICATION) ||
+                    (!strcmp(operation, "presets") && preset)) {
+                    int result = read_firmware_file(camera, id, words, entry + 2);
                     if (result)
                         return result;
                 }
@@ -307,6 +330,38 @@ typedef struct {
     uint16_t format;
 } Route;
 
+static int set_regions(KinectUsb *camera, bool enable) {
+    const uint16_t crop[][2] = {
+        {51, 320}, {52, 240}, {56, 384}, {57, 288}, {55, 1}, {60, 1}
+    };
+    const size_t count = sizeof(crop) / sizeof(*crop);
+    if (enable && !crops_touched) {
+        for (int id = 51; id <= 60; ++id) {
+            if (read_info(camera, 2, id) != 0) {
+                fprintf(stderr, "Expected default crop values before capture\n");
+                return LIBUSB_ERROR_INVALID_PARAM;
+            }
+        }
+        crops_touched = true;
+    }
+    int result = 0;
+    for (size_t i = 0; i < count; ++i) {
+        size_t index = enable ? i : count - i - 1;
+        uint16_t id = crop[index][0];
+        uint16_t target = enable ? crop[index][1] : 0;
+        int rc = write_register(camera, id, target);
+        if (rc < 0 || read_info(camera, 2, id) != target) {
+            fprintf(stderr, "Cannot verify crop %u=%u, status=%d\n", id, target, camera->last_status);
+            result = LIBUSB_ERROR_IO;
+            if (enable)
+                return result;
+        }
+    }
+    if (!result)
+        puts(enable ? "crop readback depth=320x240 infrared=384x288" : "restored crop defaults");
+    return result;
+}
+
 static int route(KinectUsb *camera, Route selection) {
     uint16_t first = selection.video;
     uint16_t second = selection.depth;
@@ -328,6 +383,11 @@ static int route(KinectUsb *camera, Route selection) {
         {0x17, 0},
     };
     int rc;
+    if (decimate && !decimation_touched) {
+        if (read_info(camera, 2, 0x18) != 0 || read_info(camera, 2, 0x13) != 1)
+            return LIBUSB_ERROR_INVALID_PARAM;
+        decimation_touched = true;
+    }
     for (size_t i = 0; i < sizeof(settings) / sizeof(*settings); ++i) {
         rc = write_register(camera, settings[i][0], settings[i][1]);
         if (rc < 0) {
@@ -335,6 +395,27 @@ static int route(KinectUsb *camera, Route selection) {
                     libusb_error_name(rc));
             return rc;
         }
+        if (settings[i][0] == DEPTH_ENABLE && crops_touched) {
+            if ((rc = set_regions(camera, false)) < 0)
+                return rc;
+        }
+        if (decimate && settings[i][0] == DEPTH_ENABLE) {
+            if ((rc = write_register(camera, 0x18, 0)) < 0)
+                return rc;
+        }
+    }
+    if (decimate) {
+        const uint16_t preset[][2] = {{0x13, 0}, {0x14, 30}, {0x18, 1}};
+        rc = configure_stream(camera, preset, sizeof(preset) / sizeof(*preset));
+        if (rc < 0) {
+            fprintf(stderr, "Decimation configuration rejected, status=%d\n", camera->last_status);
+            return rc;
+        }
+        int resolution = read_info(camera, 2, 0x13);
+        int sampling = read_info(camera, 2, 0x18);
+        printf("depth resolution=%d decimation=%d\n", resolution, sampling);
+        if (resolution < 0 || sampling != 1)
+            return LIBUSB_ERROR_IO;
     }
     if (qvga) {
         int color = read_info(camera, 2, 0x0d);
@@ -358,6 +439,8 @@ static int route(KinectUsb *camera, Route selection) {
             return rc;
         }
     }
+    if (regions && (rc = set_regions(camera, true)) < 0)
+        return rc;
     if ((rc = wait_data(camera, 0.65)) < 0)
         return rc;
     int s0 = read_info(camera, 2, VIDEO_ENABLE);
@@ -368,14 +451,15 @@ static int route(KinectUsb *camera, Route selection) {
     if (grouped) {
         int format = read_info(camera, 2, 0x12);
         printf("readback depth_format=%d\n", format);
-        if (format < 0)
+        if (format < 0 || ((regions || decimate) && format != selection.format))
             return LIBUSB_ERROR_IO;
     }
     if ((rc = wait_data(camera, 0.12)) < 0)
         return rc;
     memset(samples, 0, sizeof(samples));
     bits_capture[0] = first == 1 ? 8 : 10;
-    bits_capture[1] = selection.format + 8;
+    bits_capture[1] = selection.format ? selection.format + 8 : 16;
+    word_count = missing_words = word_mask = 0;
     for (int i = 0; i < 2; ++i) {
         count_values[i] = max_values[i] = mid_values[i] = sums[i] = all_ones[i] = min_legal[i] = 0;
         previous[i] = 0;
@@ -412,21 +496,26 @@ int main(int argc, char **argv) {
     if (argc != 2 || (strcmp(argv[1], "routing") && strcmp(argv[1], "packing") &&
                       strcmp(argv[1], "qvga") && strcmp(argv[1], "grouped") &&
                       strcmp(argv[1], "firmware") && strcmp(argv[1], "applications") &&
-                      strcmp(argv[1], "formats"))) {
-        fprintf(stderr, "Usage: %s routing|packing|qvga|grouped|formats|firmware|applications\n", argv[0]);
+                      strcmp(argv[1], "formats") && strcmp(argv[1], "regions") &&
+                      strcmp(argv[1], "decimate") && strcmp(argv[1], "presets"))) {
+        fprintf(stderr, "Usage: %s routing|packing|qvga|grouped|formats|regions|decimate|"
+                        "firmware|applications|presets\n", argv[0]);
         return 2;
     }
     packing = !strcmp(argv[1], "packing");
     qvga = !strcmp(argv[1], "qvga");
     bool formats = !strcmp(argv[1], "formats");
-    grouped = !strcmp(argv[1], "grouped") || formats;
+    regions = !strcmp(argv[1], "regions");
+    decimate = !strcmp(argv[1], "decimate");
+    grouped = !strcmp(argv[1], "grouped") || formats || regions || decimate;
     setvbuf(stdout, NULL, _IOLBF, 0);
     KinectUsb *camera = NULL;
-    if (!strcmp(argv[1], "firmware") || !strcmp(argv[1], "applications")) {
+    if (!strcmp(argv[1], "firmware") || !strcmp(argv[1], "applications") ||
+        !strcmp(argv[1], "presets")) {
         umask(0077);
         int result = claim_camera(&camera);
         if (!result)
-            result = firmware_inventory(camera, !strcmp(argv[1], "applications"));
+            result = firmware_inventory(camera, argv[1]);
         kinect_close(camera);
         if (result)
             fprintf(stderr, "firmware inventory: %s\n", libusb_error_name(result));
@@ -459,11 +548,18 @@ int main(int argc, char **argv) {
         const Route format_pairs[] = {
             {1, 2, false, 4}, {1, 3, false, 4}, {1, 2, false, 1}, {1, 3, false, 1}
         };
+        const Route region_pairs[] = {
+            {1, 2, false, 3}, {3, 2, false, 3}, {1, 3, false, 3}, {3, 1, false, 3},
+            {1, 2, false, 0}, {1, 3, false, 0}
+        };
         const Route *routes = routing;
         size_t count = sizeof(routing) / sizeof(*routing);
         if (qvga) {
             routes += 2;
             count -= 2;
+        } else if (regions || decimate) {
+            routes = region_pairs;
+            count = regions ? 4 : sizeof(region_pairs) / sizeof(*region_pairs);
         } else if (formats) {
             routes = format_pairs;
             count = sizeof(format_pairs) / sizeof(*format_pairs);
@@ -475,14 +571,16 @@ int main(int argc, char **argv) {
             count = sizeof(packing_pairs) / sizeof(*packing_pairs);
         }
         for (size_t i = 0; i < count; ++i) {
+            if (decimate && routes[i].format == 0)
+                puts("16-bit packet sample only, untrimmed VGA exceeds endpoint bandwidth");
             if (grouped) {
                 printf("request depth_format=%d\n", routes[i].format);
-                packing = !formats && routes[i].format != 1;
+                packing = !formats && !regions && !decimate && routes[i].format != 1;
             }
             int result = route(camera, routes[i]);
             if (result < 0) {
                 rc = result;
-                if (camera->last_status <= 0 || !(qvga || (grouped && !formats && i > 0)))
+                if (regions || decimate || camera->last_status <= 0 || !(qvga || (grouped && !formats && i > 0)))
                     break;
             }
         }
@@ -493,6 +591,23 @@ int main(int argc, char **argv) {
         write_register(camera, VIDEO_ENABLE, 0);
         write_register(camera, DEPTH_ENABLE, 0);
         write_register(camera, 0x12, 3);
+        if (decimation_touched) {
+            write_register(camera, 0x18, 0);
+            write_register(camera, 0x13, 1);
+            int sampling = read_info(camera, 2, 0x18);
+            int resolution = read_info(camera, 2, 0x13);
+            int format = read_info(camera, 2, 0x12);
+            printf("restored decimation=%d resolution=%d format=%d\n", sampling, resolution, format);
+            if (sampling || resolution != 1 || format != 3)
+                rc = LIBUSB_ERROR_IO;
+        }
+        if (crops_touched) {
+            int restored = set_regions(camera, false);
+            int format = read_info(camera, 2, 0x12);
+            printf("restored depth format=%d\n", format);
+            if (restored || format != 3)
+                rc = LIBUSB_ERROR_IO;
+        }
         if (qvga) {
             write_register(camera, 0x0d, 1);
             write_register(camera, 0x1a, 1);
