@@ -59,6 +59,7 @@ struct KinectUsb {
     int error;
     int mode;
     uint16_t tag;
+    int last_status;
     uint16_t disparity[DEPTH_PIXELS];
 };
 
@@ -72,6 +73,7 @@ static uint16_t get_u16(const uint8_t *buffer) {
 }
 
 static int write_register(KinectUsb *camera, uint16_t address, uint16_t value) {
+    camera->last_status = -1;
     uint8_t command[12] = {'G', 'M'};
     uint16_t tag = ++camera->tag;
     put_u16(command + 2, 2);
@@ -96,7 +98,8 @@ static int write_register(KinectUsb *camera, uint16_t address, uint16_t value) {
         }
         if (length >= 10 && reply[0] == 'R' && reply[1] == 'B' &&
             get_u16(reply + 4) == WRITE_REGISTER && get_u16(reply + 6) == tag) {
-            return length == 10 && get_u16(reply + 2) == 1 && get_u16(reply + 8) == 0
+            camera->last_status = get_u16(reply + 8);
+            return length == 10 && get_u16(reply + 2) == 1 && camera->last_status == 0
                        ? LIBUSB_SUCCESS : LIBUSB_ERROR_IO;
         }
     }

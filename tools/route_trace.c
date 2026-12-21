@@ -22,6 +22,7 @@ static Stats samples[2];
 
 static unsigned bits_depth = 11;
 static bool packing;
+static bool qvga;
 static unsigned bits_capture[2];
 static unsigned long count_values[2], max_values[2], mid_values[2], sums[2];
 static unsigned long min_legal[2], all_ones[2];
@@ -175,28 +176,45 @@ static int route(KinectUsb *camera, int first, int second, bool reverse) {
         {VIDEO_ENABLE, 0},
         {DEPTH_ENABLE, 0},
         {0x0c, 0},
-        {0x0d, 1},
+        {0x0d, qvga ? 0 : 1},
         {0x0e, 30},
         {0x47, 0},
         {0x19, 0},
-        {0x1a, 1},
+        {0x1a, qvga ? 0 : 1},
         {0x1b, 30},
         {0x48, 0},
         {0x12, bits_depth == 11 ? 3 : 2},
-        {0x13, 1},
+        {0x13, qvga ? 0 : 1},
         {0x14, 30},
         {0x17, 0},
     };
-    int rc = configure_stream(camera, settings, sizeof(settings) / sizeof(*settings));
-    if (rc < 0)
-        return rc;
+    int rc;
+    for (size_t i = 0; i < sizeof(settings) / sizeof(*settings); ++i) {
+        rc = write_register(camera, settings[i][0], settings[i][1]);
+        if (rc < 0) {
+            fprintf(stderr, "Cannot set %02x=%d (%s)\n", settings[i][0], settings[i][1],
+                    libusb_error_name(rc));
+            return rc;
+        }
+    }
+    if (qvga) {
+        int color = read_info(camera, 2, 0x0d);
+        int infrared = read_info(camera, 2, 0x1a);
+        int depth = read_info(camera, 2, 0x13);
+        printf("resolution readback color=%d infrared=%d depth=%d\n", color, infrared, depth);
+    }
     uint16_t a = reverse ? DEPTH_ENABLE : VIDEO_ENABLE;
     uint16_t b = reverse ? VIDEO_ENABLE : DEPTH_ENABLE;
     printf("select %x=%d then %x=%d\n", a, reverse ? second : first, b, reverse ? first : second);
-    if ((rc = write_register(camera, a, reverse ? second : first)) < 0)
-        return rc;
-    if ((rc = write_register(camera, b, reverse ? first : second)) < 0)
-        return rc;
+    const uint16_t controls[][2] = {{a, reverse ? second : first}, {b, reverse ? first : second}};
+    for (size_t i = 0; i < 2; ++i) {
+        rc = write_register(camera, controls[i][0], controls[i][1]);
+        if (rc < 0) {
+            printf("rejected %02x=%d status=%d error=%s\n", controls[i][0], controls[i][1],
+                   camera->last_status, libusb_error_name(rc));
+            return rc;
+        }
+    }
     if ((rc = wait_data(camera, 0.65)) < 0)
         return rc;
     int s0 = read_info(camera, 2, VIDEO_ENABLE);
@@ -229,7 +247,8 @@ static void descriptors(KinectUsb *camera) {
             printf("interface=%d alternate=%d", a->bInterfaceNumber, a->bAlternateSetting);
             for (int k = 0; k < a->bNumEndpoints; ++k) {
                 const struct libusb_endpoint_descriptor *ep = &a->endpoint[k];
-                printf(" ep=%02x type=%d max=%d", ep->bEndpointAddress, ep->bmAttributes & 3,
+                printf(" ep=%02x type=%d interval=%d max=%d", ep->bEndpointAddress,
+                       ep->bmAttributes & 3, ep->bInterval,
                        libusb_get_max_iso_packet_size(dev, ep->bEndpointAddress));
             }
             puts("");
@@ -239,11 +258,13 @@ static void descriptors(KinectUsb *camera) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "routing") && strcmp(argv[1], "packing"))) {
-        fprintf(stderr, "Usage: %s routing|packing\n", argv[0]);
+    if (argc != 2 ||
+        (strcmp(argv[1], "routing") && strcmp(argv[1], "packing") && strcmp(argv[1], "qvga"))) {
+        fprintf(stderr, "Usage: %s routing|packing|qvga\n", argv[0]);
         return 2;
     }
     packing = !strcmp(argv[1], "packing");
+    qvga = !strcmp(argv[1], "qvga");
     setvbuf(stdout, NULL, _IOLBF, 0);
     KinectUsb *camera = NULL;
     bits_capture[0] = 8;
@@ -258,8 +279,20 @@ int main(int argc, char **argv) {
         camera->mode = KINECT_RGB;
         camera->depth.decoding = true;
         camera->depth.raw_size = DEPTH_PACKED_SIZE;
-        rc = route(camera, 1, 2, true);
-        if (packing) {
+        if (qvga) {
+            const int routes[][3] = {{1, 3, 0}, {1, 3, 1}, {3, 1, 0}, {3, 1, 1}};
+            int failure = 0;
+            for (size_t i = 0; i < sizeof(routes) / sizeof(*routes); ++i) {
+                rc = route(camera, routes[i][0], routes[i][1], routes[i][2]);
+                if (rc < 0) {
+                    failure = rc;
+                    if (camera->last_status <= 0)
+                        break;
+                }
+            }
+            rc = failure;
+        } else if (packing) {
+            rc = route(camera, 1, 2, true);
             if (!rc)
                 rc = route(camera, 1, 3, false);
             if (!rc)
@@ -270,6 +303,7 @@ int main(int argc, char **argv) {
             if (!rc)
                 rc = route(camera, 1, 3, false);
         } else {
+            rc = route(camera, 1, 2, true);
             if (!rc)
                 rc = route(camera, 3, 2, true);
             if (!rc)
@@ -288,6 +322,17 @@ int main(int argc, char **argv) {
         write_register(camera, VIDEO_ENABLE, 0);
         write_register(camera, DEPTH_ENABLE, 0);
         write_register(camera, 0x12, 3);
+        if (qvga) {
+            write_register(camera, 0x0d, 1);
+            write_register(camera, 0x1a, 1);
+            write_register(camera, 0x13, 1);
+            int color = read_info(camera, 2, 0x0d);
+            int infrared = read_info(camera, 2, 0x1a);
+            int depth = read_info(camera, 2, 0x13);
+            printf("restored resolution color=%d infrared=%d depth=%d\n", color, infrared, depth);
+            if (color != 1 || infrared != 1 || depth != 1)
+                rc = LIBUSB_ERROR_IO;
+        }
     }
     kinect_close(camera);
     return rc != 0;

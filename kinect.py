@@ -58,6 +58,28 @@ class UsbCamera:
             detail = self.library.kinect_error_name(result).decode()
             raise RuntimeError(f"{action} ({detail})")
 
+    @staticmethod
+    def unsupported_reason(feeds):
+        requested = set(feeds)
+        video = requested.intersection(FRAME_MODES)
+        if len(video) > 1:
+            return (
+                "RGB and raw IR share the Kinect’s video channel. "
+                "Only one can run at a time."
+            )
+        if len(requested) != len(feeds) or not video:
+            return "Select one video feed and optional depth."
+        if requested - video - {"depth"}:
+            return "Unknown camera feed."
+        return None
+
+    def configure_streams(self, feeds):
+        reason = self.unsupported_reason(feeds)
+        if reason:
+            raise ValueError(reason)
+        video = next(mode for mode in feeds if mode in FRAME_MODES)
+        self.configure(video, "depth" in feeds)
+
     def configure(self, mode, depth_enabled):
         format_id = FRAME_MODES[mode][0]
         if depth_enabled != self.depth_enabled:
